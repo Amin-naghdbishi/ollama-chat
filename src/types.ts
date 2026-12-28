@@ -161,6 +161,7 @@ export interface ImageGenerationData {
   step?: number;
   totalSteps?: number;
   imageUrl?: string;
+  baseImageUrl?: string; // Intermediate / Stage 1 image (e.g. bigLust base before upscale & detail pass)
   seed?: number;
   error?: string;
   warning?: string;

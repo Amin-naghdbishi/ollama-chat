@@ -392,6 +392,14 @@ class ComfyApiService {
           vae: ["142", 2],
         },
       },
+      // Save Stage 1 base image immediately so the user can view it while Stage 2 runs
+      "10": {
+        class_type: "SaveImage",
+        inputs: {
+          filename_prefix: "OllamaChat_BigLust_Base",
+          images: ["8", 0],
+        },
+      },
       "54": {
         class_type: "ImageScaleBy",
         inputs: {
@@ -700,7 +708,7 @@ class ComfyApiService {
 
   /**
    * Pre-open a ComfyUI progress listener before calling /prompt so early
-   * progress frames are never missed.
+   * progress frames and intermediate Stage 1 images are never missed.
    *
    * In browsers, routes through the local server SSE proxy (/api/comfyui-progress)
    * because ComfyUI rejects cross-origin WebSocket upgrades (403 non matching host and origin).
@@ -710,16 +718,54 @@ class ComfyApiService {
     endpoint?: string;
     totalSteps?: number;
     onProgress?: (progress: { step: number; totalSteps: number; percent?: number }) => void;
+    onIntermediateImage?: (info: { nodeId: string; imageUrl: string; filename: string }) => void;
   }): { close: () => void; setPromptId: (id: string) => void } {
-    const { clientId, endpoint, totalSteps = 20, onProgress } = params;
+    const { clientId, endpoint, totalSteps = 20, onProgress, onIntermediateImage } = params;
     const cleanEndpoint = (endpoint || "http://127.0.0.1:8188").replace(/\/$/, "");
     let activePromptId: string | null = null;
     let closed = false;
+    const persistedNodes = new Set<string>();
 
     // Track per-node step counts so multi-stage workflows (e.g. bigLust node 3 + node 50)
     // advance smoothly instead of jumping back to 0% between samplers
     const nodeProgress = new Map<string, { value: number; max: number }>();
     let lastEmitTime = 0;
+
+    const persistOutputImage = async (img: { filename: string; subfolder?: string; type?: string }): Promise<string> => {
+      const viewSubpath = `view?filename=${encodeURIComponent(img.filename)}&subfolder=${encodeURIComponent(img.subfolder || "")}&type=${encodeURIComponent(img.type || "output")}`;
+      const { url: viewUrl, headers: viewHeaders } = this.resolveUrl(viewSubpath, endpoint);
+      try {
+        const imgRes = await fetch(viewUrl, { headers: viewHeaders });
+        if (imgRes.ok) {
+          const blob = await imgRes.blob();
+          const arrayBuffer = await blob.arrayBuffer();
+          let base64 = "";
+          if (typeof Buffer !== "undefined") {
+            base64 = Buffer.from(arrayBuffer).toString("base64");
+          } else {
+            const bytes = new Uint8Array(arrayBuffer);
+            let binary = "";
+            for (let i = 0; i < bytes.byteLength; i++) {
+              binary += String.fromCharCode(bytes[i]);
+            }
+            base64 = btoa(binary);
+          }
+          const base64Data = `data:${blob.type || "image/png"};base64,${base64}`;
+          const saveRes = await fetch(this.resolveServiceUrl("api/generated-images"), {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ dataUrl: base64Data, filename: img.filename }),
+          });
+          if (saveRes.ok) {
+            const saved = await saveRes.json();
+            return saved.url;
+          }
+        }
+      } catch (e) {
+        console.warn("Failed to persist intermediate image, using view URL:", e);
+      }
+      return viewUrl;
+    };
 
     const emitAggregated = (force = false) => {
       const now = Date.now();
@@ -768,6 +814,24 @@ class ComfyApiService {
             }
           }
           if (updated) emitAggregated(false);
+          return;
+        }
+
+        // Capture completed intermediate image (e.g. Node 10 base image in bigLust)
+        // immediately while Stage 2 (Node 50/51) is still running
+        if (msg.type === "executed" && msg.data?.output?.images?.length > 0 && onIntermediateImage) {
+          const { prompt_id, node, output } = msg.data;
+          if (activePromptId && prompt_id && prompt_id !== activePromptId) return;
+          const nodeKey = String(node || "");
+          if (nodeKey && !persistedNodes.has(nodeKey)) {
+            persistedNodes.add(nodeKey);
+            const firstImg = output.images[0];
+            void persistOutputImage(firstImg).then((imageUrl) => {
+              if (!closed) {
+                onIntermediateImage({ nodeId: nodeKey, imageUrl, filename: firstImg.filename });
+              }
+            });
+          }
           return;
         }
 
@@ -843,10 +907,11 @@ class ComfyApiService {
     totalSteps?: number;
     endpoint?: string;
     onProgress?: (progress: { step: number; totalSteps: number; percent?: number }) => void;
+    onIntermediateImage?: (info: { nodeId: string; imageUrl: string; filename: string }) => void;
     signal?: AbortSignal;
     existingSocket?: { close: () => void; setPromptId: (id: string) => void };
-  }): Promise<{ imageUrl: string; filename: string }> {
-    const { promptId, clientId, totalSteps = 20, endpoint, onProgress, signal, existingSocket } = params;
+  }): Promise<{ imageUrl: string; filename: string; baseImageUrl?: string }> {
+    const { promptId, clientId, totalSteps = 20, endpoint, onProgress, onIntermediateImage, signal, existingSocket } = params;
 
     const progressSocket = existingSocket
       ? existingSocket
@@ -855,8 +920,46 @@ class ComfyApiService {
           endpoint,
           totalSteps,
           onProgress,
+          onIntermediateImage,
         });
     progressSocket.setPromptId(promptId);
+
+    const persistImageFromOutput = async (img: { filename: string; subfolder?: string; type?: string }): Promise<string> => {
+      const viewSubpath = `view?filename=${encodeURIComponent(img.filename)}&subfolder=${encodeURIComponent(img.subfolder || "")}&type=${encodeURIComponent(img.type || "output")}`;
+      const { url: viewUrl, headers: viewHeaders } = this.resolveUrl(viewSubpath, endpoint);
+      let persistentUrl = viewUrl;
+      try {
+        const imgRes = await fetch(viewUrl, { headers: viewHeaders });
+        if (imgRes.ok) {
+          const blob = await imgRes.blob();
+          const arrayBuffer = await blob.arrayBuffer();
+          let base64 = "";
+          if (typeof Buffer !== "undefined") {
+            base64 = Buffer.from(arrayBuffer).toString("base64");
+          } else {
+            const bytes = new Uint8Array(arrayBuffer);
+            let binary = "";
+            for (let i = 0; i < bytes.byteLength; i++) {
+              binary += String.fromCharCode(bytes[i]);
+            }
+            base64 = btoa(binary);
+          }
+          const base64Data = `data:${blob.type || "image/png"};base64,${base64}`;
+          const saveRes = await fetch(this.resolveServiceUrl("api/generated-images"), {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ dataUrl: base64Data, filename: img.filename }),
+          });
+          if (saveRes.ok) {
+            const saved = await saveRes.json();
+            persistentUrl = saved.url;
+          }
+        }
+      } catch (e) {
+        console.warn("Failed to persist image to backend disk, falling back to direct URL:", e);
+      }
+      return persistentUrl;
+    };
 
     const maxPollAttempts = 300; // up to 5 minutes with lightweight 1s cadence
     let attempt = 0;
@@ -880,58 +983,31 @@ class ComfyApiService {
           const item = histData[promptId];
 
           if (item) {
-            // Check outputs for saved image (prefer SaveImage / last node output)
+            // Check outputs for saved images (if both Node 10 base and Node 51 final exist, return both!)
             if (item.outputs) {
               const outputKeys = Object.keys(item.outputs);
-              for (let k = outputKeys.length - 1; k >= 0; k--) {
-                const nodeOutput = item.outputs[outputKeys[k]];
+              const collected: Array<{ nodeId: string; image: { filename: string; subfolder: string; type: string } }> = [];
+              for (const key of outputKeys) {
+                const nodeOutput = item.outputs[key];
                 if (nodeOutput?.images && nodeOutput.images.length > 0) {
-                  const img = nodeOutput.images[0];
-                  const viewSubpath = `view?filename=${encodeURIComponent(img.filename)}&subfolder=${encodeURIComponent(img.subfolder || "")}&type=${encodeURIComponent(img.type || "output")}`;
-                  const { url: viewUrl, headers: viewHeaders } = this.resolveUrl(viewSubpath, endpoint);
-
-                  // Persist to local server disk storage
-                  let persistentUrl = viewUrl;
-                  try {
-                    const imgRes = await fetch(viewUrl, { headers: viewHeaders });
-                    if (imgRes.ok) {
-                      const blob = await imgRes.blob();
-                      const arrayBuffer = await blob.arrayBuffer();
-                      let base64 = "";
-                      if (typeof Buffer !== "undefined") {
-                        base64 = Buffer.from(arrayBuffer).toString("base64");
-                      } else {
-                        const bytes = new Uint8Array(arrayBuffer);
-                        let binary = "";
-                        for (let i = 0; i < bytes.byteLength; i++) {
-                          binary += String.fromCharCode(bytes[i]);
-                        }
-                        base64 = btoa(binary);
-                      }
-                      const base64Data = `data:${blob.type || "image/png"};base64,${base64}`;
-
-                      const saveRes = await fetch(this.resolveServiceUrl("api/generated-images"), {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({
-                          dataUrl: base64Data,
-                          filename: img.filename,
-                        }),
-                      });
-
-                      if (saveRes.ok) {
-                        const saved = await saveRes.json();
-                        persistentUrl = saved.url;
-                      }
-                    }
-                  } catch (e) {
-                    console.warn("Failed to persist image to backend disk, falling back to direct URL:", e);
-                  }
-
-                  progressSocket.close();
-                  this.isGenerating = false;
-                  return { imageUrl: persistentUrl, filename: img.filename };
+                  collected.push({ nodeId: key, image: nodeOutput.images[0] });
                 }
+              }
+
+              if (collected.length > 0) {
+                // Sort so base node "10" comes before final node "51"
+                const baseEntry = collected.find((e) => e.nodeId === "10");
+                const finalEntry = collected.find((e) => e.nodeId === "51") || collected[collected.length - 1];
+
+                const finalUrl = await persistImageFromOutput(finalEntry.image);
+                let baseImageUrl: string | undefined;
+                if (baseEntry && baseEntry.nodeId !== finalEntry.nodeId) {
+                  baseImageUrl = await persistImageFromOutput(baseEntry.image);
+                }
+
+                progressSocket.close();
+                this.isGenerating = false;
+                return { imageUrl: finalUrl, filename: finalEntry.image.filename, baseImageUrl };
               }
             }
 

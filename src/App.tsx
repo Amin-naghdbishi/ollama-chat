@@ -70,6 +70,8 @@ import { TroubleshooterView } from "./components/views/TroubleshooterView";
 import { ContextExplorerView } from "./components/views/ContextExplorerView";
 import { ChatsView, ChatsFilterTab } from "./components/views/ChatsView";
 import { ContextToolsModal } from "./components/ContextToolsModal";
+import { AccountModal } from "./components/AccountModal";
+import { AccountService, AccountUser, SyncedAccountData } from "./services/accountService";
 import { MemoryService } from "./services/memoryService";
 
 export type ActiveView =
@@ -308,6 +310,11 @@ export default function App() {
   }, []);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
   const [isDebugOpen, setIsDebugOpen] = useState(false);
+  const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
+  const [currentUser, setCurrentUser] = useState<AccountUser | null>(null);
+  const [isSyncingAccount, setIsSyncingAccount] = useState(false);
+  const [lastAccountSyncAt, setLastAccountSyncAt] = useState<number | null>(null);
+  const skipNextAutoSyncRef = useRef(false);
   const [lastDebugInfo, setLastDebugInfo] = useState<DebugInfoState | null>(null);
   const [contextToolModalState, setContextToolModalState] = useState<{
     isOpen: boolean;
@@ -2043,6 +2050,30 @@ export default function App() {
         endpoint: settings.comfyUiEndpoint,
         totalSteps: resolvedParams.steps,
         onProgress: progressCallback,
+        onIntermediateImage: ({ nodeId, imageUrl }) => {
+          if (nodeId === "10") {
+            setConversations((prev) =>
+              prev.map((c) =>
+                c.id === conversationId
+                  ? {
+                      ...c,
+                      messages: c.messages.map((m) =>
+                        m.id === assistantMessageId && m.imageGeneration
+                          ? {
+                              ...m,
+                              imageGeneration: {
+                                ...m.imageGeneration,
+                                baseImageUrl: imageUrl,
+                              },
+                            }
+                          : m
+                      ),
+                    }
+                  : c
+              )
+            );
+          }
+        },
       });
 
       let promptRes;
@@ -2123,6 +2154,7 @@ export default function App() {
                           ...m.imageGeneration!,
                           status: "completed",
                           imageUrl: result.imageUrl,
+                          baseImageUrl: result.baseImageUrl || m.imageGeneration?.baseImageUrl,
                           width: resolvedParams.width,
                           height: resolvedParams.height,
                           aspectRatio: resolvedParams.aspectRatio,
@@ -2670,6 +2702,30 @@ export default function App() {
         endpoint: settings.comfyUiEndpoint,
         totalSteps: resolvedParams.steps,
         onProgress: directProgressCallback,
+        onIntermediateImage: ({ nodeId, imageUrl }) => {
+          if (nodeId === "10") {
+            setConversations((prev) =>
+              prev.map((c) =>
+                c.id === currentConvId
+                  ? {
+                      ...c,
+                      messages: c.messages.map((m) =>
+                        m.id === assistantMsgId && m.imageGeneration
+                          ? {
+                              ...m,
+                              imageGeneration: {
+                                ...m.imageGeneration,
+                                baseImageUrl: imageUrl,
+                              },
+                            }
+                          : m
+                      ),
+                    }
+                  : c
+              )
+            );
+          }
+        },
       });
 
       let promptRes;
@@ -2746,6 +2802,7 @@ export default function App() {
                           ...m.imageGeneration!,
                           status: "completed",
                           imageUrl: result.imageUrl,
+                          baseImageUrl: result.baseImageUrl || m.imageGeneration?.baseImageUrl,
                           width: resolvedParams.width,
                           height: resolvedParams.height,
                           aspectRatio: resolvedParams.aspectRatio,
@@ -2833,6 +2890,115 @@ export default function App() {
     return null;
   }, [activeConversation]);
 
+  const buildCurrentAccountSnapshot = useCallback((): SyncedAccountData => ({
+    conversations,
+    folders,
+    settings,
+    selectedModel,
+    selectedImageModel,
+    providers,
+  }), [conversations, folders, settings, selectedModel, selectedImageModel, providers]);
+
+  const applySyncedAccountData = useCallback((data: SyncedAccountData | null) => {
+    if (!data) return;
+    skipNextAutoSyncRef.current = true;
+    if (Array.isArray(data.conversations)) {
+      setConversations(data.conversations);
+      Storage.saveConversations(data.conversations);
+      setActiveConversationId(data.conversations[0]?.id || null);
+    }
+    if (Array.isArray(data.folders)) {
+      setFolders(data.folders);
+      Storage.saveFolders(data.folders);
+    }
+    if (data.settings) {
+      setSettings(data.settings);
+      Storage.saveSettings(data.settings);
+    }
+    if (data.selectedModel !== undefined) {
+      setSelectedModel(data.selectedModel);
+      if (data.selectedModel) Storage.saveSelectedModel(data.selectedModel);
+    }
+    if (data.selectedImageModel !== undefined) {
+      setSelectedImageModel(data.selectedImageModel);
+      Storage.saveSelectedImageModel(data.selectedImageModel);
+    }
+    if (Array.isArray(data.providers) && data.providers.length > 0) {
+      setProviders(data.providers);
+      ProviderService.saveProviders(data.providers);
+    }
+    if (data.syncedAt) setLastAccountSyncAt(data.syncedAt);
+  }, []);
+
+  const syncAccountNow = useCallback(async () => {
+    if (!currentUser) return;
+    setIsSyncingAccount(true);
+    try {
+      await AccountService.saveData(buildCurrentAccountSnapshot());
+      setLastAccountSyncAt(Date.now());
+    } catch (err) {
+      console.warn("Account encrypted sync failed:", err);
+    } finally {
+      setIsSyncingAccount(false);
+    }
+  }, [currentUser, buildCurrentAccountSnapshot]);
+
+  // Check existing HttpOnly session on startup and load encrypted account data
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      try {
+        const me = await AccountService.getMe();
+        if (!active || !me.authenticated || !me.user) return;
+        setCurrentUser(me.user);
+        const data = await AccountService.loadData();
+        if (active && data) {
+          applySyncedAccountData(data);
+        }
+      } catch {
+        // Offline or unauthenticated; continue using localStorage seamlessly
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [applySyncedAccountData]);
+
+  // Debounced auto-sync to encrypted account file whenever state changes while signed in
+  useEffect(() => {
+    if (!currentUser) return;
+    if (skipNextAutoSyncRef.current) {
+      skipNextAutoSyncRef.current = false;
+      return;
+    }
+    const timer = setTimeout(() => {
+      void syncAccountNow();
+    }, 1500);
+    return () => clearTimeout(timer);
+  }, [currentUser, conversations, folders, settings, selectedModel, selectedImageModel, providers, syncAccountNow]);
+
+  const handleAccountAuthenticated = useCallback(async (user: AccountUser, mode: "login" | "register") => {
+    setCurrentUser(user);
+    if (mode === "login") {
+      const data = await AccountService.loadData();
+      if (data) {
+        applySyncedAccountData(data);
+      }
+    } else {
+      setLastAccountSyncAt(Date.now());
+    }
+  }, [applySyncedAccountData]);
+
+  const handleAccountLogout = useCallback(async () => {
+    await AccountService.logout();
+    setCurrentUser(null);
+    setLastAccountSyncAt(null);
+  }, []);
+
+  const accountDisplayLabel = currentUser
+    ? [currentUser.firstName, currentUser.lastName].filter(Boolean).join(" ").trim() || currentUser.username
+    : undefined;
+
   const activeImageProfile = useMemo(() => {
     const ckpt = selectedImageModel || (imageModels.length > 0 ? imageModels[0] : undefined);
     return Storage.getImageModelProfile(ckpt) || getDefaultImageModelProfile(ckpt);
@@ -2899,6 +3065,8 @@ export default function App() {
         onOpenModelPicker={() => navigateToView({ type: "model-selection" })}
         onOpenChats={(tab) => navigateToView({ type: "chats", tab: tab || "all" })}
         onOpenSettings={() => navigateToView({ type: "settings" })}
+        onOpenAccount={() => setIsAccountModalOpen(true)}
+        accountLabel={accountDisplayLabel}
         onOpenContextExplorer={() => navigateToView({ type: "context-explorer" })}
         onOpenTroubleshooter={() => navigateToView({ type: "troubleshooter" })}
         onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
@@ -3233,6 +3401,20 @@ export default function App() {
         onSwitchConversation={handleSelectConversation}
         onOpenContextExplorer={() => navigateToView({ type: "context-explorer" })}
         activeContextReport={liveBuildResult?.report || null}
+        language={settings.language}
+      />
+
+      {/* Local LAN Encrypted Account Modal */}
+      <AccountModal
+        isOpen={isAccountModalOpen}
+        onClose={() => setIsAccountModalOpen(false)}
+        currentUser={currentUser}
+        onAuthenticated={handleAccountAuthenticated}
+        onLogout={handleAccountLogout}
+        onSyncNow={syncAccountNow}
+        buildCurrentSnapshot={buildCurrentAccountSnapshot}
+        isSyncing={isSyncingAccount}
+        lastSyncedAt={lastAccountSyncAt}
         language={settings.language}
       />
     </div>

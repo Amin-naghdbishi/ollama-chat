@@ -373,104 +373,140 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                 </div>
 
                 <div
-                  className={`${containerWidthClass} rounded-[var(--radius-card)] overflow-hidden relative bg-[var(--surface-raised)] border border-[var(--border)] flex items-center justify-center`}
-                  style={{ aspectRatio: `${genWidth} / ${genHeight}` }}
+                  className={`${
+                    message.imageGeneration.baseImageUrl && message.imageGeneration.status === "completed"
+                      ? "grid grid-cols-1 sm:grid-cols-2 gap-2.5 w-full max-w-[720px]"
+                      : containerWidthClass
+                  }`}
                 >
-                  {message.imageGeneration.status === "completed" && message.imageGeneration.imageUrl ? (
-                    <img
-                      src={message.imageGeneration.imageUrl}
-                      alt="Generated visual output"
-                      className="w-full h-full object-contain cursor-pointer hover:opacity-95 transition-opacity"
-                      onClick={() => setViewerImageUrl(message.imageGeneration!.imageUrl!)}
-                    />
-                  ) : message.imageGeneration.status === "failed" || message.imageGeneration.status === "interrupted" ? (
-                    <div className="w-full h-full flex items-center justify-center text-[13px] text-[var(--text-3)] px-4 text-center">
-                      {message.imageGeneration.status === "failed"
-                        ? language === "fa"
-                          ? "تولید تصویر ناموفق بود"
-                          : "Unable to render image"
-                        : language === "fa"
-                          ? "تولید تصویر متوقف شد"
-                          : "Generation stopped"}
-                    </div>
-                  ) : (
-                    <div
-                      className="relative w-full h-full overflow-hidden flex flex-col items-center justify-center select-none"
-                      style={{
-                        backgroundColor: "var(--surface-raised)",
-                      }}
-                    >
-                      {/* Theme-adaptive flowing aurora mesh */}
+                  {/* Stage 1 Base Image (shown immediately once Node 10 finishes, or alongside Final once done) */}
+                  {message.imageGeneration.baseImageUrl && (
+                    <div className="space-y-1">
                       <div
-                        aria-hidden="true"
-                        className="absolute -top-1/3 -left-1/3 w-4/5 h-4/5 rounded-full blur-3xl opacity-45 animate-flow-1"
-                        style={{
-                          background: "radial-gradient(circle, var(--accent) 0%, transparent 72%)",
-                        }}
-                      />
-                      <div
-                        aria-hidden="true"
-                        className="absolute -bottom-1/3 -right-1/4 w-4/5 h-4/5 rounded-full blur-3xl opacity-35 animate-flow-2"
-                        style={{
-                          background:
-                            "radial-gradient(circle, color-mix(in srgb, var(--accent) 55%, var(--text-2)) 0%, transparent 72%)",
-                        }}
-                      />
-                      <div
-                        aria-hidden="true"
-                        className="absolute top-1/4 left-1/4 w-3/4 h-3/4 rounded-full blur-2xl opacity-30 animate-flow-3"
-                        style={{
-                          background:
-                            "radial-gradient(circle, color-mix(in srgb, var(--accent-hover-token) 65%, var(--surface-active)) 0%, transparent 72%)",
-                        }}
-                      />
-
-                      {/* Subtle theme-adaptive shimmer sweep */}
-                      <div
-                        aria-hidden="true"
-                        className="absolute inset-0 animate-img-shimmer pointer-events-none"
-                        style={{
-                          background:
-                            "linear-gradient(105deg, transparent 20%, color-mix(in srgb, var(--text) 10%, transparent) 50%, transparent 80%)",
-                        }}
-                      />
-
-                      {/* Clean numeric percentage only (no spinner, no Rendering text) */}
-                      {hasDefensibleProgress && (
-                        <div className="relative z-10 flex flex-col items-center gap-0.5 tabular-nums">
-                          <span className="text-[24px] font-semibold font-mono text-[var(--text)] leading-none">
-                            {message.imageGeneration.progress}%
-                          </span>
-                          {typeof message.imageGeneration.step === "number" &&
-                            typeof message.imageGeneration.totalSteps === "number" &&
-                            message.imageGeneration.totalSteps > 0 && (
-                              <span className="text-[11px] font-mono text-[var(--text-2)]">
-                                {message.imageGeneration.step} / {message.imageGeneration.totalSteps}
-                              </span>
-                            )}
-                        </div>
-                      )}
-
-                      {/* Bottom progress bar */}
-                      <div
-                        className="absolute inset-x-0 bottom-0 h-1.5 overflow-hidden"
-                        style={{ backgroundColor: "color-mix(in srgb, var(--text) 12%, transparent)" }}
+                        className="w-full rounded-[var(--radius-card)] overflow-hidden relative bg-[var(--surface-raised)] border border-[var(--border)] flex items-center justify-center"
+                        style={{ aspectRatio: `${genWidth} / ${genHeight}` }}
                       >
-                        {hasDefensibleProgress ? (
+                        <img
+                          src={message.imageGeneration.baseImageUrl}
+                          alt="Base generated visual"
+                          className="w-full h-full object-contain cursor-pointer hover:opacity-95 transition-opacity"
+                          onClick={() => setViewerImageUrl(message.imageGeneration!.baseImageUrl!)}
+                        />
+                        <span className="absolute top-2 start-2 px-1.5 py-0.5 rounded bg-black/60 text-white/90 text-[10.5px] font-mono">
+                          {language === "fa" ? "پایه (۱)" : "Base (1)"}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Main / Final Image Frame (or Stage 2 Progress while Base is already visible) */}
+                  {(message.imageGeneration.status === "completed" || !message.imageGeneration.baseImageUrl || message.imageGeneration.status === "processing" || message.imageGeneration.status === "queued") && (
+                    <div
+                      className="w-full rounded-[var(--radius-card)] overflow-hidden relative bg-[var(--surface-raised)] border border-[var(--border)] flex items-center justify-center"
+                      style={{ aspectRatio: `${genWidth} / ${genHeight}` }}
+                    >
+                      {message.imageGeneration.status === "completed" && message.imageGeneration.imageUrl ? (
+                        <>
+                          <img
+                            src={message.imageGeneration.imageUrl}
+                            alt="Generated visual output"
+                            className="w-full h-full object-contain cursor-pointer hover:opacity-95 transition-opacity"
+                            onClick={() => setViewerImageUrl(message.imageGeneration!.imageUrl!)}
+                          />
+                          {message.imageGeneration.baseImageUrl && (
+                            <span className="absolute top-2 start-2 px-1.5 py-0.5 rounded bg-black/60 text-white/90 text-[10.5px] font-mono">
+                              {language === "fa" ? "نهایی (۲)" : "Final (2)"}
+                            </span>
+                          )}
+                        </>
+                      ) : message.imageGeneration.status === "failed" || message.imageGeneration.status === "interrupted" ? (
+                        <div className="w-full h-full flex items-center justify-center text-[13px] text-[var(--text-3)] px-4 text-center">
+                          {message.imageGeneration.status === "failed"
+                            ? language === "fa"
+                              ? "تولید تصویر ناموفق بود"
+                              : "Unable to render image"
+                            : language === "fa"
+                              ? "تولید تصویر متوقف شد"
+                              : "Generation stopped"}
+                        </div>
+                      ) : (
+                        <div
+                          className="relative w-full h-full overflow-hidden flex flex-col items-center justify-center select-none"
+                          style={{ backgroundColor: "var(--surface-raised)" }}
+                        >
+                          {/* Theme-adaptive flowing aurora mesh */}
                           <div
-                            className="h-full transition-[width] duration-300 ease-out"
+                            aria-hidden="true"
+                            className="absolute -top-1/3 -left-1/3 w-4/5 h-4/5 rounded-full blur-3xl opacity-45 animate-flow-1"
                             style={{
-                              width: `${Math.min(100, Math.max(2, message.imageGeneration.progress || 0))}%`,
-                              backgroundColor: "var(--accent)",
+                              background: "radial-gradient(circle, var(--accent) 0%, transparent 72%)",
                             }}
                           />
-                        ) : (
                           <div
-                            className="h-full animate-img-indeterminate"
-                            style={{ backgroundColor: "var(--accent)" }}
+                            aria-hidden="true"
+                            className="absolute -bottom-1/3 -right-1/4 w-4/5 h-4/5 rounded-full blur-3xl opacity-35 animate-flow-2"
+                            style={{
+                              background:
+                                "radial-gradient(circle, color-mix(in srgb, var(--accent) 55%, var(--text-2)) 0%, transparent 72%)",
+                            }}
                           />
-                        )}
-                      </div>
+                          <div
+                            aria-hidden="true"
+                            className="absolute top-1/4 left-1/4 w-3/4 h-3/4 rounded-full blur-2xl opacity-30 animate-flow-3"
+                            style={{
+                              background:
+                                "radial-gradient(circle, color-mix(in srgb, var(--accent-hover-token) 65%, var(--surface-active)) 0%, transparent 72%)",
+                            }}
+                          />
+
+                          {/* Subtle theme-adaptive shimmer sweep */}
+                          <div
+                            aria-hidden="true"
+                            className="absolute inset-0 animate-img-shimmer pointer-events-none"
+                            style={{
+                              background:
+                                "linear-gradient(105deg, transparent 20%, color-mix(in srgb, var(--text) 10%, transparent) 50%, transparent 80%)",
+                            }}
+                          />
+
+                          {/* Clean numeric percentage only */}
+                          {hasDefensibleProgress && (
+                            <div className="relative z-10 flex flex-col items-center gap-0.5 tabular-nums">
+                              <span className="text-[24px] font-semibold font-mono text-[var(--text)] leading-none">
+                                {message.imageGeneration.progress}%
+                              </span>
+                              {typeof message.imageGeneration.step === "number" &&
+                                typeof message.imageGeneration.totalSteps === "number" &&
+                                message.imageGeneration.totalSteps > 0 && (
+                                  <span className="text-[11px] font-mono text-[var(--text-2)]">
+                                    {message.imageGeneration.step} / {message.imageGeneration.totalSteps}
+                                  </span>
+                                )}
+                            </div>
+                          )}
+
+                          {/* Bottom progress bar */}
+                          <div
+                            className="absolute inset-x-0 bottom-0 h-1.5 overflow-hidden"
+                            style={{ backgroundColor: "color-mix(in srgb, var(--text) 12%, transparent)" }}
+                          >
+                            {hasDefensibleProgress ? (
+                              <div
+                                className="h-full transition-[width] duration-300 ease-out"
+                                style={{
+                                  width: `${Math.min(100, Math.max(2, message.imageGeneration.progress || 0))}%`,
+                                  backgroundColor: "var(--accent)",
+                                }}
+                              />
+                            ) : (
+                              <div
+                                className="h-full animate-img-indeterminate"
+                                style={{ backgroundColor: "var(--accent)" }}
+                              />
+                            )}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>

@@ -21,6 +21,7 @@ import {
   MoreHorizontal,
   FolderInput,
   RotateCcw,
+  User,
 } from "lucide-react";
 import { Conversation, ChatFolder, OllamaModel, ConnectionStatus } from "../types";
 import { Language, getTranslation } from "../lib/i18n";
@@ -51,6 +52,8 @@ interface SidebarProps {
   onOpenModelPicker?: () => void;
   onOpenChats?: (tab?: ChatsFilterTab) => void;
   onOpenSettings: () => void;
+  onOpenAccount?: () => void;
+  accountLabel?: string;
   onOpenContextExplorer?: () => void;
   onOpenTroubleshooter?: () => void;
   onOpenCommandPalette: () => void;
@@ -79,6 +82,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onMoveConversationToFolder,
   onOpenChats,
   onOpenSettings,
+  onOpenAccount,
+  accountLabel,
   onOpenCommandPalette,
   isCollapsed,
   onToggleCollapse,
@@ -541,8 +546,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </section>
         </div>
 
-        {/* Footer: Settings pinned at bottom */}
-        <div className="px-2 py-2.5 border-t border-[var(--sidebar-border)] shrink-0">
+        {/* Footer: Account + Settings pinned at bottom */}
+        <div className="px-2 py-2.5 border-t border-[var(--sidebar-border)] shrink-0 space-y-0.5">
+          {onOpenAccount && (
+            <button
+              type="button"
+              onClick={() => {
+                onOpenAccount();
+                if (isMobile) onCloseMobile?.();
+              }}
+              className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-[var(--radius-control)] transition-colors duration-[150ms] text-[14px] text-[var(--text-2)] hover:text-[var(--text)] hover:bg-[var(--sidebar-hover)] cursor-pointer"
+              title={accountLabel || (language === "fa" ? "حساب کاربری" : "Account")}
+            >
+              <User className="w-[18px] h-[18px] text-[var(--text-3)] shrink-0" strokeWidth={1.6} />
+              <span className="truncate">{accountLabel || (language === "fa" ? "حساب کاربری" : "Account")}</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -611,7 +630,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </button>
           </div>
 
-          <div className="flex flex-col items-center w-full px-2">
+          <div className="flex flex-col items-center gap-1 w-full px-2">
+            {onOpenAccount && (
+              <button
+                type="button"
+                onClick={onOpenAccount}
+                className="p-2 rounded-[var(--radius-control)] text-[var(--text-3)] hover:text-[var(--text)] hover:bg-[var(--sidebar-hover)] transition-colors duration-[150ms] cursor-pointer"
+                title={accountLabel || (language === "fa" ? "حساب کاربری" : "Account")}
+                aria-label={accountLabel || (language === "fa" ? "حساب کاربری" : "Account")}
+              >
+                <User className="w-[18px] h-[18px]" strokeWidth={1.6} />
+              </button>
+            )}
             <button
               type="button"
               onClick={onOpenSettings}

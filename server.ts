@@ -6,6 +6,7 @@ import https from "https";
 import crypto from "crypto";
 import { createServer as createViteServer } from "vite";
 import { serviceManager } from "./src/server/serviceManager";
+import { accountStore } from "./src/server/accountStore";
 
 async function startServer() {
   const app = express();
@@ -57,6 +58,108 @@ async function startServer() {
   // Health check endpoint for Express backend
   app.get("/api/health", (_req, res) => {
     res.json({ status: "ok", service: "ollama-chat-proxy" });
+  });
+
+  // -------------------------------------------------------------
+  // LOCAL LAN ENCRYPTED ACCOUNT & SYNC API (scrypt + AES-256-GCM)
+  // -------------------------------------------------------------
+  const SESSION_COOKIE = "ollama_session";
+  const getCookieValue = (req: express.Request, name: string): string | undefined => {
+    const raw = req.headers.cookie;
+    if (!raw) return undefined;
+    for (const part of raw.split(";")) {
+      const [k, ...rest] = part.trim().split("=");
+      if (k === name) return decodeURIComponent(rest.join("="));
+    }
+    return undefined;
+  };
+  const setSessionCookie = (res: express.Response, token: string) => {
+    const maxAgeSec = 30 * 24 * 60 * 60;
+    res.setHeader(
+      "Set-Cookie",
+      `${SESSION_COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSec}`
+    );
+  };
+  const clearSessionCookie = (res: express.Response) => {
+    res.setHeader("Set-Cookie", `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`);
+  };
+
+  app.get("/api/auth/me", (req, res) => {
+    const token = getCookieValue(req, SESSION_COOKIE);
+    const session = accountStore.getSession(token);
+    if (!session) {
+      res.json({ authenticated: false });
+      return;
+    }
+    res.json({ authenticated: true, user: session.user });
+  });
+
+  app.post("/api/auth/register", (req, res) => {
+    try {
+      const { username, password, firstName, lastName, initialData } = req.body || {};
+      const { user, token } = accountStore.register({
+        username: String(username || ""),
+        password: String(password || ""),
+        firstName: firstName ? String(firstName) : undefined,
+        lastName: lastName ? String(lastName) : undefined,
+        initialData: initialData && typeof initialData === "object" ? initialData : {},
+      });
+      setSessionCookie(res, token);
+      res.status(201).json({ user });
+    } catch (err: any) {
+      res.status(400).json({ error: err.message || "Registration failed." });
+    }
+  });
+
+  app.post("/api/auth/login", (req, res) => {
+    try {
+      const { username, password } = req.body || {};
+      const { user, token } = accountStore.login({
+        username: String(username || ""),
+        password: String(password || ""),
+      });
+      setSessionCookie(res, token);
+      res.json({ user });
+    } catch (err: any) {
+      res.status(401).json({ error: err.message || "Invalid credentials." });
+    }
+  });
+
+  app.post("/api/auth/logout", (req, res) => {
+    const token = getCookieValue(req, SESSION_COOKIE);
+    accountStore.logout(token);
+    clearSessionCookie(res);
+    res.json({ success: true });
+  });
+
+  app.get("/api/auth/data", (req, res) => {
+    const token = getCookieValue(req, SESSION_COOKIE);
+    const session = accountStore.getSession(token);
+    if (!session) {
+      res.status(401).json({ error: "Not authenticated" });
+      return;
+    }
+    try {
+      const data = accountStore.loadUserData(session.user.id, session.encryptionKey);
+      res.json({ data });
+    } catch (err: any) {
+      res.status(500).json({ error: `Failed to decrypt account data: ${err.message}` });
+    }
+  });
+
+  app.put("/api/auth/data", (req, res) => {
+    const token = getCookieValue(req, SESSION_COOKIE);
+    const session = accountStore.getSession(token);
+    if (!session) {
+      res.status(401).json({ error: "Not authenticated" });
+      return;
+    }
+    try {
+      accountStore.saveUserData(session.user.id, session.encryptionKey, req.body || {});
+      res.json({ success: true, syncedAt: Date.now() });
+    } catch (err: any) {
+      res.status(500).json({ error: `Failed to encrypt account data: ${err.message}` });
+    }
   });
 
   // Proxy endpoint for Ollama API
