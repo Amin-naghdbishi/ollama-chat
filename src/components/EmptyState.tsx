@@ -41,7 +41,7 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
         dir={isRtl ? "rtl" : "ltr"}
         className="flex flex-col sm:flex-row items-center justify-center gap-3 sm:gap-3.5 max-w-[680px]"
       >
-        <BrandLogo size={52} className="shrink-0" />
+        <BrandLogo size={104} className="shrink-0" />
         <h1 className="font-serif-display text-[28px] sm:text-[36px] font-medium text-[var(--text)] text-center leading-[1.28] tracking-[-0.02em] [text-wrap:balance] select-none">
           {greeting}
         </h1>
