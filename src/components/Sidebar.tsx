@@ -586,16 +586,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
   if (isCollapsed) {
     return (
       <>
-        {/* Desktop Collapsed: Claude-style floating expand icon only */}
-        <button
-          type="button"
-          onClick={onToggleCollapse}
-          className="hidden md:flex fixed top-2.5 start-3 z-30 p-2 rounded-[var(--radius-control)] text-[var(--text-2)] hover:text-[var(--text)] hover:bg-[var(--sidebar-hover)] transition-colors duration-[150ms] cursor-pointer"
-          title={t("expandSidebar")}
-          aria-label={t("expandSidebar")}
-        >
-          <PanelLeft className="w-[18px] h-[18px] rtl:rotate-180" strokeWidth={1.6} />
-        </button>
+        {/* Desktop Collapsed: Claude-style floating expand icon only (hidden on sub-views with a Back button to prevent overlap) */}
+        {activeViewType === "chat" && (
+          <button
+            type="button"
+            onClick={onToggleCollapse}
+            className="hidden md:flex fixed top-2.5 start-3 z-30 p-2 rounded-[var(--radius-control)] text-[var(--text-2)] hover:text-[var(--text)] hover:bg-[var(--sidebar-hover)] transition-colors duration-[150ms] cursor-pointer"
+            title={t("expandSidebar")}
+            aria-label={t("expandSidebar")}
+          >
+            <PanelLeft className="w-[18px] h-[18px] rtl:rotate-180" strokeWidth={1.6} />
+          </button>
+        )}
 
         {/* Mobile Sidebar Drawer */}
         {isMobileOpen && (

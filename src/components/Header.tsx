@@ -76,7 +76,7 @@ export const Header: React.FC<HeaderProps> = ({
         {speed !== null && (
           <span
             dir="ltr"
-            className="font-mono text-[11px] tabular-nums text-[var(--text-3)] opacity-75 px-1.5 py-0.5 rounded-[var(--radius-control)] select-none"
+            className="font-mono text-[11px] tabular-nums text-[var(--text-3)] opacity-75 px-1.5 py-0.5 md:ms-10 rounded-[var(--radius-control)] select-none"
             title={t("speed")}
           >
             {speed.toFixed(1)} tok/s
