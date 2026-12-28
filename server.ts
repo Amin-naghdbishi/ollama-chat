@@ -3,6 +3,7 @@ import path from "path";
 import fs from "fs";
 import http from "http";
 import https from "https";
+import tls from "tls";
 import crypto from "crypto";
 import { createServer as createViteServer } from "vite";
 import { serviceManager } from "./src/server/serviceManager";
@@ -31,7 +32,7 @@ async function startServer() {
   app.use((req, res, next) => {
     res.header("Access-Control-Allow-Origin", "*");
     res.header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS, PATCH");
-    res.header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Ollama-Endpoint, X-ComfyUI-Endpoint, X-Target-URL, X-Target-API-Key, X-Target-Org-Id, X-Title, HTTP-Referer");
+    res.header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Ollama-Endpoint, X-ComfyUI-Endpoint, X-Target-URL, X-Target-API-Key, X-Target-Org-Id, X-Proxy-URL, X-Title, HTTP-Referer");
     if (req.method === "OPTIONS") {
       res.sendStatus(204);
       return;
@@ -236,11 +237,13 @@ async function startServer() {
     }
   });
 
-  // Proxy endpoint for generic providers (OpenAI-compatible, OpenRouter, vLLM, LM Studio)
+  // Proxy endpoint for generic providers (OpenAI-compatible, Gemini, OpenRouter, vLLM, LM Studio)
+  // Supports optional HTTP proxy via x-proxy-url header (e.g. http://127.0.0.1:12334)
   app.all("/api/provider-proxy", async (req, res) => {
     const targetUrl = req.headers["x-target-url"] as string;
     const targetApiKey = req.headers["x-target-api-key"] as string;
     const targetOrgId = req.headers["x-target-org-id"] as string;
+    const proxyUrlRaw = ((req.headers["x-proxy-url"] as string) || process.env.HTTPS_PROXY || process.env.HTTP_PROXY || "").trim();
 
     if (!targetUrl) {
       res.status(400).json({ error: "Missing x-target-url header" });
@@ -249,9 +252,14 @@ async function startServer() {
 
     const method = req.method.toUpperCase();
     const hasBody = ["POST", "PUT", "PATCH"].includes(method);
+    const bodyString = hasBody && req.body
+      ? (typeof req.body === "string" ? req.body : JSON.stringify(req.body))
+      : undefined;
+
     const headers: Record<string, string> = {};
     if (hasBody) {
       headers["Content-Type"] = (req.headers["content-type"] as string) || "application/json";
+      if (bodyString) headers["Content-Length"] = String(Buffer.byteLength(bodyString));
     }
 
     if (targetApiKey) {
@@ -269,13 +277,124 @@ async function startServer() {
       headers["X-Title"] = req.headers["x-title"] as string;
     }
 
+    // If an HTTP proxy is configured, tunnel HTTPS targets via CONNECT or forward HTTP targets directly
+    if (proxyUrlRaw) {
+      try {
+        const target = new URL(targetUrl);
+        const proxy = new URL(proxyUrlRaw.includes("://") ? proxyUrlRaw : `http://${proxyUrlRaw}`);
+        const isTargetHttps = target.protocol === "https:";
+        const targetPort = Number(target.port) || (isTargetHttps ? 443 : 80);
+        const proxyPort = Number(proxy.port) || (proxy.protocol === "https:" ? 443 : 80);
+        const proxyTransport = proxy.protocol === "https:" ? https : http;
+
+        const proxyAuthHeader = proxy.username
+          ? `Basic ${Buffer.from(`${decodeURIComponent(proxy.username)}:${decodeURIComponent(proxy.password)}`).toString("base64")}`
+          : undefined;
+
+        const streamIncomingResponse = (upstreamRes: http.IncomingMessage) => {
+          res.status(upstreamRes.statusCode || 502);
+          const contentType = upstreamRes.headers["content-type"];
+          if (contentType) res.setHeader("Content-Type", contentType);
+          upstreamRes.pipe(res);
+        };
+
+        if (isTargetHttps) {
+          const connectHeaders: Record<string, string> = {
+            Host: `${target.hostname}:${targetPort}`,
+          };
+          if (proxyAuthHeader) connectHeaders["Proxy-Authorization"] = proxyAuthHeader;
+
+          const connectReq = proxyTransport.request({
+            hostname: proxy.hostname,
+            port: proxyPort,
+            method: "CONNECT",
+            path: `${target.hostname}:${targetPort}`,
+            headers: connectHeaders,
+          });
+
+          connectReq.on("connect", (connectRes, socket) => {
+            if (connectRes.statusCode !== 200) {
+              socket.destroy();
+              if (!res.headersSent) {
+                res.status(502).json({
+                  error: `Proxy CONNECT failed with HTTP ${connectRes.statusCode}`,
+                });
+              }
+              return;
+            }
+
+            const upstreamReq = https.request(
+              {
+                hostname: target.hostname,
+                port: targetPort,
+                path: `${target.pathname}${target.search}`,
+                method,
+                headers,
+                agent: false,
+                createConnection: () =>
+                  tls.connect({
+                    socket,
+                    servername: target.hostname,
+                  }),
+              },
+              streamIncomingResponse
+            );
+
+            upstreamReq.on("error", (err) => {
+              if (!res.headersSent) {
+                res.status(502).json({ error: `Proxied request failed: ${err.message}` });
+              }
+            });
+
+            if (bodyString) upstreamReq.write(bodyString);
+            upstreamReq.end();
+          });
+
+          connectReq.on("error", (err) => {
+            if (!res.headersSent) {
+              res.status(502).json({
+                error: `Failed to connect to proxy ${proxyUrlRaw}: ${err.message}`,
+              });
+            }
+          });
+
+          connectReq.end();
+          return;
+        } else {
+          const reqHeaders: Record<string, string> = { ...headers, Host: target.host };
+          if (proxyAuthHeader) reqHeaders["Proxy-Authorization"] = proxyAuthHeader;
+          const upstreamReq = proxyTransport.request(
+            {
+              hostname: proxy.hostname,
+              port: proxyPort,
+              path: target.href,
+              method,
+              headers: reqHeaders,
+            },
+            streamIncomingResponse
+          );
+          upstreamReq.on("error", (err) => {
+            if (!res.headersSent) {
+              res.status(502).json({ error: `Proxied HTTP request failed: ${err.message}` });
+            }
+          });
+          if (bodyString) upstreamReq.write(bodyString);
+          upstreamReq.end();
+          return;
+        }
+      } catch (err: any) {
+        res.status(400).json({ error: `Invalid proxy or target URL: ${err.message}` });
+        return;
+      }
+    }
+
     const fetchOptions: RequestInit = {
       method: req.method,
       headers,
     };
 
-    if (hasBody && req.body) {
-      fetchOptions.body = typeof req.body === "string" ? req.body : JSON.stringify(req.body);
+    if (bodyString) {
+      fetchOptions.body = bodyString;
     }
 
     try {

@@ -346,8 +346,29 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           label={t("autoScrollTitle")}
                         />
                       }
-                      noBorder
                     />
+
+                    <div className="py-4 space-y-2">
+                      <div className="space-y-0.5">
+                        <div className="text-[14px] font-medium text-[var(--text)]">
+                          {lang === "fa" ? "پراکسی HTTP (برای Gemini و سرویس‌های ابری)" : "HTTP Proxy (for cloud providers)"}
+                        </div>
+                        <p className="text-[13px] text-[var(--text-3)] leading-relaxed">
+                          {lang === "fa"
+                            ? "اگر از پراکسی محلی (مثل پراکسی فایرفاکس) استفاده می‌کنید، آدرس آن را اینجا وارد کنید. برای غیرفعال‌کردن، خالی بگذارید."
+                            : "Enter a local HTTP proxy URL (such as your Firefox proxy). Leave empty to connect directly."}
+                        </p>
+                      </div>
+                      <input
+                        type="text"
+                        dir="ltr"
+                        value={formData.proxyUrl || ""}
+                        onChange={(e) => setFormData({ ...formData, proxyUrl: e.target.value })}
+                        onBlur={() => handleAutoSave({ ...formData, proxyUrl: (formData.proxyUrl || "").trim() || undefined })}
+                        placeholder="http://127.0.0.1:12334"
+                        className="w-full max-w-sm rounded-[var(--radius-control)] bg-[var(--surface)] border border-[var(--border)] px-3 py-2 font-mono text-[13px] text-[var(--text)] placeholder-[var(--text-3)] focus:outline-none focus:border-[var(--focus-border)]"
+                      />
+                    </div>
                   </section>
                 </div>
               )}

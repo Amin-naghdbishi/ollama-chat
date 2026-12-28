@@ -447,6 +447,7 @@ export interface AppSettings {
   comfyUiEndpoint?: string; // Default: "http://127.0.0.1:8188"
   selectedImageModel?: string | null; // Selected ComfyUI checkpoint
   imagePromptInstructions?: string; // Configurable image-intent & prompt synthesis instructions
+  proxyUrl?: string; // Optional HTTP proxy URL for cloud providers (e.g. http://127.0.0.1:12334)
   contextOutputReserve?: number;
   contextTriggerPercent?: number;
   contextTargetPercent?: number;

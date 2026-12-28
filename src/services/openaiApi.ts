@@ -63,12 +63,14 @@ function resolveEndpoint(
   const useProxy = provider.connectionMode !== "direct";
 
   if (useProxy) {
+    const cleanProxy = (settings.proxyUrl || "").trim();
     return {
       url: `/api/provider-proxy`,
       headers: {
         ...headers,
         "x-target-url": fullTargetUrl,
         ...(cleanApiKey ? { "x-target-api-key": cleanApiKey } : {}),
+        ...(cleanProxy ? { "x-proxy-url": cleanProxy } : {}),
         ...(provider.organizationId && provider.type !== "gemini" ? { "x-target-org-id": provider.organizationId } : {}),
       },
     };
