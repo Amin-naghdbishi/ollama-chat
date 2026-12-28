@@ -1,6 +1,5 @@
 import React, { useMemo } from "react";
 import { Language, isRtlText } from "../lib/i18n";
-import { BrandLogo } from "./BrandLogo";
 
 interface EmptyStateProps {
   language?: Language;
@@ -37,15 +36,12 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
 
   return (
     <div className="w-full flex flex-col items-center justify-center select-none text-center animate-fadeIn">
-      <div
+      <h1
         dir={isRtl ? "rtl" : "ltr"}
-        className="flex flex-row items-center justify-center gap-2 max-w-[680px]"
+        className="font-serif-display text-[30px] sm:text-[38px] font-medium text-[var(--text)] text-center max-w-[600px] leading-[1.28] tracking-[-0.02em] [text-wrap:balance] select-none"
       >
-        <BrandLogo size={63} className="shrink-0 w-[54px] h-[54px] sm:w-[63px] sm:h-[63px]" />
-        <h1 className="font-serif-display text-[28px] sm:text-[36px] font-medium text-[var(--text)] text-center leading-[1.28] tracking-[-0.02em] [text-wrap:balance] select-none">
-          {greeting}
-        </h1>
-      </div>
+        {greeting}
+      </h1>
     </div>
   );
 };
