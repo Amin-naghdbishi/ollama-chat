@@ -12,7 +12,9 @@ import {
   ImageModelProfile,
   AIActivityState,
   AIActivityPhase,
+  AIProvider,
   ServicesStatusResponse,
+  UnifiedModel,
 } from "./types";
 import { Storage, DEFAULT_SETTINGS } from "./lib/storage";
 import { OllamaApi, detectModelCapabilities, getCachedModelMaxContext } from "./services/ollamaApi";
@@ -186,6 +188,8 @@ export default function App() {
     isChecking: true,
   });
   const [models, setModels] = useState<OllamaModel[]>([]);
+  const [unifiedModels, setUnifiedModels] = useState<UnifiedModel[]>([]);
+  const [providers, setProviders] = useState<AIProvider[]>(() => ProviderService.getProviders());
   const [selectedModel, setSelectedModel] = useState<string | null>(() => Storage.getSelectedModel());
   const [isLoadingModels, setIsLoadingModels] = useState(false);
 
@@ -475,7 +479,9 @@ export default function App() {
     setIsLoadingModels(true);
     try {
       const unifiedList = await ProviderService.fetchAllModels(settings);
+      setProviders(ProviderService.getProviders());
       if (unifiedList && unifiedList.length > 0) {
+        setUnifiedModels(unifiedList);
         const convertedModels: OllamaModel[] = unifiedList.map((um) => ({
           name: um.rawId,
           model: um.rawId,
@@ -1243,6 +1249,12 @@ export default function App() {
     const currentModelObj = models.find(
       (m) => m.name === modelToUse || m.model === modelToUse || m.name === rawModelName
     );
+    const dispatchModelId =
+      modelToUse.includes("::")
+        ? modelToUse
+        : currentModelObj?.providerId
+        ? `${currentModelObj.providerId}::${rawModelName}`
+        : modelToUse;
     const capabilities = detectModelCapabilities(rawModelName, null, currentModelObj);
 
     const dispatchWithPlan = async (plan: typeof built) => {
@@ -1264,7 +1276,7 @@ export default function App() {
 
       await ProviderService.sendChatStream({
         settings,
-        modelId: modelToUse,
+        modelId: dispatchModelId,
         messages: plan.chatMessages,
         systemPrompt: plan.effectiveSystemPrompt || undefined,
         numCtx: plan.report.budget.numCtx,
@@ -2000,6 +2012,7 @@ export default function App() {
       );
 
       // Phase 2: Submit to ComfyUI with actual configurable dimensions & sampling steps
+      const comfyClientId = ComfyApi.generateClientId();
       const promptRes = await ComfyApi.queuePrompt({
         checkpoint: currentImageModel,
         prompt: enhancedPrompt,
@@ -2009,6 +2022,7 @@ export default function App() {
         cfg: resolvedParams.cfg,
         negativePrompt: savedImageProfile?.negativePrompt,
         endpoint: settings.comfyUiEndpoint,
+        clientId: comfyClientId,
       });
 
       // Update message state: Processing
@@ -2048,6 +2062,7 @@ export default function App() {
       // Phase 3: Track Progress & Download
       const result = await ComfyApi.trackPrompt({
         promptId: promptRes.prompt_id,
+        clientId: comfyClientId,
         endpoint: settings.comfyUiEndpoint,
         totalSteps: resolvedParams.steps,
         signal: abortController.signal,
@@ -2336,17 +2351,20 @@ export default function App() {
       });
 
       // 5. Submit to ComfyUI
+      const comfyEditClientId = ComfyApi.generateClientId();
       const promptRes = await ComfyApi.queueImg2ImgPrompt({
         checkpoint: currentImageModel,
         prompt: finalPrompt,
         sourceImageFilename: sourceUpload.name,
         denoise: 0.52,
         endpoint: settings.comfyUiEndpoint,
+        clientId: comfyEditClientId,
       });
 
       // 6. Track Prompt
       const result = await ComfyApi.trackPrompt({
         promptId: promptRes.prompt_id,
+        clientId: comfyEditClientId,
         endpoint: settings.comfyUiEndpoint,
         onProgress: (p) => {
           setConversations((prev) =>
@@ -2362,7 +2380,7 @@ export default function App() {
                               ...m.imageGeneration,
                               step: p.step,
                               totalSteps: p.totalSteps,
-                              progress: Math.round((p.step / p.totalSteps) * 100),
+                              progress: p.percent ?? (p.totalSteps > 0 ? Math.round((p.step / p.totalSteps) * 100) : undefined),
                             },
                           }
                         : m
@@ -2600,6 +2618,7 @@ export default function App() {
         )
       );
 
+      const comfyDirectClientId = ComfyApi.generateClientId();
       const promptRes = await ComfyApi.queuePrompt({
         checkpoint: currentImageModel,
         prompt: promptText, // Raw exact prompt without LLM modification
@@ -2609,6 +2628,7 @@ export default function App() {
         cfg: resolvedParams.cfg,
         negativePrompt: savedImageProfile?.negativePrompt,
         endpoint: settings.comfyUiEndpoint,
+        clientId: comfyDirectClientId,
       });
 
       setConversations((prev) =>
@@ -2644,6 +2664,7 @@ export default function App() {
       // Track progress
       const result = await ComfyApi.trackPrompt({
         promptId: promptRes.prompt_id,
+        clientId: comfyDirectClientId,
         endpoint: settings.comfyUiEndpoint,
         totalSteps: resolvedParams.steps,
         signal: abortController.signal,
@@ -2810,7 +2831,7 @@ export default function App() {
       )}
 
       {/* Sidebar */}
-      <div className="relative z-20 flex shrink-0 h-full">
+      <div className="app-sidebar-wrapper relative z-20 flex shrink-0 h-full">
       <Sidebar
         conversations={conversations}
         folders={folders}
@@ -3031,6 +3052,11 @@ export default function App() {
               checkHealthAndModels();
             }}
             models={models}
+            unifiedModels={unifiedModels}
+            providers={providers}
+            onProvidersChange={(nextProviders) => setProviders(nextProviders)}
+            onSelectModel={handleSelectModel}
+            isLoadingModels={isLoadingModels}
             selectedModel={selectedModel}
             connectionStatus={connectionStatus}
             onRefreshConnection={checkHealthAndModels}

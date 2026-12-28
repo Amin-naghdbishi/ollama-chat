@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from "react";
+import { createPortal } from "react-dom";
 import {
   ZoomIn,
   ZoomOut,
@@ -84,15 +85,19 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
   // Error state
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  // Close on Escape key
+  // Hide sidebar and close on Escape key while viewer is open
   useEffect(() => {
+    document.documentElement.setAttribute("data-image-viewer-open", "true");
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         onClose();
       }
     };
     window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
+    return () => {
+      document.documentElement.removeAttribute("data-image-viewer-open");
+      window.removeEventListener("keydown", handleKeyDown);
+    };
   }, [onClose]);
 
   // Pan & Zoom controls
@@ -187,9 +192,9 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
       ? Math.round((editingProgress.step / editingProgress.totalSteps) * 100)
       : 45);
 
-  return (
+  const modalContent = (
     <div
-      className="fixed inset-0 z-50 bg-black/92 flex flex-col justify-between select-none animate-fadeIn overflow-hidden"
+      className="fixed inset-0 z-[100] bg-black/92 flex flex-col justify-between select-none animate-fadeIn overflow-hidden"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
@@ -419,4 +424,6 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
       </div>
     </div>
   );
+
+  return typeof document !== "undefined" ? createPortal(modalContent, document.body) : modalContent;
 };

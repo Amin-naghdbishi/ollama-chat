@@ -27,6 +27,14 @@ export interface ComfyHistoryItem {
 class ComfyApiService {
   private isGenerating = false;
 
+  /**
+   * Generate a unique clientId shared between /prompt and /ws?clientId=...
+   * so ComfyUI routes real-time progress events to the right listener.
+   */
+  generateClientId(): string {
+    return `client_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+  }
+
   private resolveUrl(path: string, endpoint?: string): { url: string; headers: Record<string, string> } {
     const cleanEndpoint = (endpoint || "http://127.0.0.1:8188").replace(/\/$/, "");
     const subPath = path.replace(/^\//, "");
@@ -536,31 +544,70 @@ class ComfyApiService {
     let lastProgressTime = 0;
     const cleanEndpoint = (endpoint || "http://127.0.0.1:8188").replace(/\/$/, "");
 
-    // Attempt WebSocket connection for lightweight real-time progress events from ComfyUI
+    // Attempt WebSocket connection for real-time progress events from ComfyUI
     if (typeof WebSocket !== "undefined") {
       try {
-        const wsUrl = cleanEndpoint.replace(/^http/, "ws") + `/ws?clientId=${clientId || promptId}`;
+        const wsBase = cleanEndpoint.replace(/^http/i, "ws");
+        const wsClientId = clientId || promptId;
+        const wsUrl = `${wsBase}/ws?clientId=${encodeURIComponent(wsClientId)}`;
         ws = new WebSocket(wsUrl);
         ws.onmessage = (event: any) => {
           try {
-            if (typeof event.data === "string") {
-              const msg = JSON.parse(event.data);
-              if (msg.type === "progress" && msg.data) {
-                const { value, max, prompt_id } = msg.data;
-                if (!prompt_id || prompt_id === promptId) {
+            if (typeof event.data !== "string") return;
+            const msg = JSON.parse(event.data);
+
+            // Standard ComfyUI per-step progress event (same value/max printed in terminal)
+            if (msg.type === "progress" && msg.data) {
+              const { value, max, prompt_id } = msg.data;
+              if (!prompt_id || prompt_id === promptId) {
+                const numericMax = Number(max) || totalSteps;
+                const numericVal = Number(value) || 0;
+                const now = Date.now();
+                if (now - lastProgressTime >= 150 || numericVal === 0 || numericVal >= numericMax) {
+                  lastProgressTime = now;
+                  const percent = numericMax > 0
+                    ? Math.min(100, Math.max(0, Math.round((numericVal / numericMax) * 100)))
+                    : undefined;
+                  onProgress?.({ step: numericVal, totalSteps: numericMax, percent });
+                }
+              }
+              return;
+            }
+
+            // ComfyUI v0.3.x+ progress_state event
+            if (msg.type === "progress_state" && msg.data?.nodes) {
+              const { prompt_id, nodes } = msg.data;
+              if (!prompt_id || prompt_id === promptId) {
+                const nodeValues = Object.values(nodes) as Array<{ value?: number; max?: number; state?: string }>;
+                const runningNode = nodeValues.find((n) => n.state === "running" && (n.max || 0) > 1);
+                if (runningNode) {
+                  const numericVal = Number(runningNode.value) || 0;
+                  const numericMax = Number(runningNode.max) || totalSteps;
                   const now = Date.now();
-                  // Lightweight progress throttling: at most once every 350ms or on completion
-                  if (now - lastProgressTime >= 350 || value === max) {
+                  if (now - lastProgressTime >= 150 || numericVal >= numericMax) {
                     lastProgressTime = now;
-                    const percent = max > 0 ? Math.min(100, Math.round((value / max) * 100)) : undefined;
-                    onProgress?.({ step: value, totalSteps: max || totalSteps, percent });
+                    const percent = numericMax > 0
+                      ? Math.min(100, Math.max(0, Math.round((numericVal / numericMax) * 100)))
+                      : undefined;
+                    onProgress?.({ step: numericVal, totalSteps: numericMax, percent });
                   }
                 }
               }
+              return;
+            }
+
+            // Execution finished node === null
+            if (msg.type === "executing" && msg.data?.node === null) {
+              if (!msg.data.prompt_id || msg.data.prompt_id === promptId) {
+                onProgress?.({ step: totalSteps, totalSteps, percent: 100 });
+              }
             }
           } catch {
-            // Ignore binary preview buffers
+            // Ignore binary preview buffers or non-JSON frames
           }
+        };
+        ws.onerror = (err: any) => {
+          console.debug("ComfyUI WebSocket error (polling fallback active):", err);
         };
       } catch (wsErr) {
         console.debug("ComfyUI WebSocket connection optional fallback:", wsErr);

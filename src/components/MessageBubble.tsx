@@ -383,15 +383,84 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                       className="w-full h-full object-contain cursor-pointer hover:opacity-95 transition-opacity"
                       onClick={() => setViewerImageUrl(message.imageGeneration!.imageUrl!)}
                     />
-                  ) : (
-                    <div className="w-full h-full flex items-center justify-center text-[13px] text-[var(--text-3)]">
+                  ) : message.imageGeneration.status === "failed" || message.imageGeneration.status === "interrupted" ? (
+                    <div className="w-full h-full flex items-center justify-center text-[13px] text-[var(--text-3)] px-4 text-center">
                       {message.imageGeneration.status === "failed"
                         ? language === "fa"
                           ? "تولید تصویر ناموفق بود"
                           : "Unable to render image"
                         : language === "fa"
-                          ? "در حال ساخت تصویر..."
-                          : "Rendering image..."}
+                          ? "تولید تصویر متوقف شد"
+                          : "Generation stopped"}
+                    </div>
+                  ) : (
+                    <div className="relative w-full h-full overflow-hidden flex flex-col items-center justify-center bg-[var(--surface-raised)] select-none">
+                      {/* Animated flowing aurora mesh */}
+                      <div
+                        aria-hidden="true"
+                        className="absolute -top-1/3 -left-1/3 w-3/4 h-3/4 rounded-full blur-3xl opacity-35 animate-flow-1"
+                        style={{ background: "radial-gradient(circle, var(--accent) 0%, transparent 70%)" }}
+                      />
+                      <div
+                        aria-hidden="true"
+                        className="absolute -bottom-1/3 -right-1/4 w-3/4 h-3/4 rounded-full blur-3xl opacity-25 animate-flow-2"
+                        style={{ background: "radial-gradient(circle, #7c9ce0 0%, transparent 70%)" }}
+                      />
+                      <div
+                        aria-hidden="true"
+                        className="absolute top-1/4 left-1/4 w-2/3 h-2/3 rounded-full blur-2xl opacity-20 animate-flow-3"
+                        style={{ background: "radial-gradient(circle, #c89be8 0%, transparent 70%)" }}
+                      />
+
+                      {/* Subtle diagonal shimmer sweep */}
+                      <div
+                        aria-hidden="true"
+                        className="absolute inset-0 bg-gradient-to-r from-transparent via-white/10 to-transparent animate-img-shimmer pointer-events-none"
+                      />
+
+                      {/* Center status & real ComfyUI progress */}
+                      <div className="relative z-10 flex flex-col items-center gap-2 px-4 text-center">
+                        <div className="w-10 h-10 rounded-full border-2 border-[var(--accent)]/25 border-t-[var(--accent)] animate-spin" />
+                        <span className="text-[13px] font-medium text-[var(--text)]">
+                          {message.imageGeneration.status === "prompting"
+                            ? language === "fa"
+                              ? "در حال آماده‌سازی پرامپت..."
+                              : "Preparing prompt..."
+                            : message.imageGeneration.status === "queued"
+                              ? language === "fa"
+                                ? "در صف انتظار ComfyUI..."
+                                : "Queued in ComfyUI..."
+                              : language === "fa"
+                                ? "در حال ساخت تصویر..."
+                                : "Rendering image..."}
+                        </span>
+                        {hasDefensibleProgress && (
+                          <div className="flex flex-col items-center gap-0.5 tabular-nums">
+                            <span className="text-[20px] font-semibold font-mono text-[var(--text)] leading-none">
+                              {message.imageGeneration.progress}%
+                            </span>
+                            {typeof message.imageGeneration.step === "number" &&
+                              typeof message.imageGeneration.totalSteps === "number" &&
+                              message.imageGeneration.totalSteps > 0 && (
+                                <span className="text-[11px] font-mono text-[var(--text-3)]">
+                                  {language === "fa" ? "گام" : "Step"} {message.imageGeneration.step} / {message.imageGeneration.totalSteps}
+                                </span>
+                              )}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Bottom progress bar */}
+                      <div className="absolute inset-x-0 bottom-0 h-1 bg-[var(--border)] overflow-hidden">
+                        {hasDefensibleProgress ? (
+                          <div
+                            className="h-full bg-[var(--accent)] transition-all duration-300 ease-out"
+                            style={{ width: `${Math.min(100, Math.max(2, message.imageGeneration.progress || 0))}%` }}
+                          />
+                        ) : (
+                          <div className="h-full bg-[var(--accent)]/80 animate-img-indeterminate" />
+                        )}
+                      </div>
                     </div>
                   )}
                 </div>

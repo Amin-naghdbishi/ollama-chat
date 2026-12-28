@@ -30,13 +30,15 @@ function resolveEndpoint(
   path: string,
   settings: AppSettings
 ): { url: string; headers: Record<string, string> } {
-  let cleanBase = (provider.endpoint || "").trim().replace(/\/$/, "");
-  const cleanPath = path.replace(/^\//, "");
+  let cleanBase = (provider.endpoint || "").trim().replace(/\/+$/, "");
+  cleanBase = cleanBase.replace(/\/chat\/completions$/i, "").replace(/\/models$/i, "");
+  const cleanPath = path.replace(/^\/+/, "");
   const fullTargetUrl = `${cleanBase}/${cleanPath}`;
 
-  const headers: Record<string, string> = {
-    "Content-Type": "application/json",
-  };
+  const headers: Record<string, string> = {};
+  if (cleanPath !== "models") {
+    headers["Content-Type"] = "application/json";
+  }
 
   if (provider.apiKey) {
     headers["Authorization"] = provider.apiKey.startsWith("Bearer ")
@@ -49,7 +51,7 @@ function resolveEndpoint(
   }
 
   if (provider.type === "openrouter") {
-    headers["HTTP-Referer"] = window.location.origin;
+    headers["HTTP-Referer"] = typeof window !== "undefined" ? window.location.origin : "http://localhost:3000";
     headers["X-Title"] = "Ollama Desktop Multi-Provider";
   }
 

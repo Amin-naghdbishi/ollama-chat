@@ -50,12 +50,15 @@ export const ProviderManagementTab: React.FC<ProviderManagementTabProps> = ({
     if (type === "ollama") {
       setFormName("Ollama Server");
       setFormEndpoint("http://127.0.0.1:11434");
+    } else if (type === "gemini") {
+      setFormName("Google Gemini (AI Studio)");
+      setFormEndpoint("https://generativelanguage.googleapis.com/v1beta/openai");
     } else if (type === "openrouter") {
       setFormName("OpenRouter");
       setFormEndpoint("https://openrouter.ai/api/v1");
     } else if (type === "openai") {
-      setFormName("Local OpenAI-Compatible Server");
-      setFormEndpoint("http://127.0.0.1:8000/v1");
+      setFormName("OpenAI-Compatible Server");
+      setFormEndpoint("https://api.openai.com/v1");
     } else {
       setFormName("Custom LLM Gateway");
       setFormEndpoint("http://127.0.0.1:1234/v1");
@@ -148,7 +151,13 @@ export const ProviderManagementTab: React.FC<ProviderManagementTabProps> = ({
         vision: true,
         thinking: true,
       },
-      status: "connected",
+      status: formTestResult
+        ? formTestResult.isConnected
+          ? "connected"
+          : "error"
+        : "disconnected",
+      lastError: formTestResult?.isConnected ? undefined : formTestResult?.error,
+      lastChecked: formTestResult ? Date.now() : undefined,
     });
 
     onProvidersChange(ProviderService.getProviders());
@@ -255,6 +264,11 @@ export const ProviderManagementTab: React.FC<ProviderManagementTabProps> = ({
                   {provider.modelCount !== undefined && <span>· {provider.modelCount} models</span>}
                   {provider.apiKey && <span>· API key set</span>}
                 </div>
+                {status === "error" && (typeof test === "object" ? test.error : provider.lastError) && (
+                  <p className="text-[12px] text-[var(--danger)] break-words max-w-xl">
+                    {typeof test === "object" ? test.error : provider.lastError}
+                  </p>
+                )}
               </div>
 
               <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
@@ -348,9 +362,10 @@ export const ProviderManagementTab: React.FC<ProviderManagementTabProps> = ({
             {!editingProvider && (
               <div className="space-y-1.5">
                 <span className="text-[13px] font-medium text-[var(--text-2)] block">Type</span>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
                   {[
                     { id: "ollama", label: "Ollama" },
+                    { id: "gemini", label: "Gemini" },
                     { id: "openai", label: "OpenAI" },
                     { id: "openrouter", label: "OpenRouter" },
                     { id: "custom", label: "Custom" },
@@ -395,6 +410,8 @@ export const ProviderManagementTab: React.FC<ProviderManagementTabProps> = ({
                   placeholder={
                     formType === "ollama"
                       ? "http://127.0.0.1:11434"
+                      : formType === "gemini"
+                      ? "https://generativelanguage.googleapis.com/v1beta/openai"
                       : formType === "openrouter"
                       ? "https://openrouter.ai/api/v1"
                       : "http://127.0.0.1:8000/v1"
@@ -413,7 +430,13 @@ export const ProviderManagementTab: React.FC<ProviderManagementTabProps> = ({
                     dir="ltr"
                     value={formApiKey}
                     onChange={(e) => setFormApiKey(e.target.value)}
-                    placeholder={formType === "openrouter" ? "sk-or-v1-..." : "Leave empty if not required"}
+                    placeholder={
+                      formType === "gemini"
+                        ? "AIza..."
+                        : formType === "openrouter"
+                        ? "sk-or-v1-..."
+                        : "Leave empty if not required"
+                    }
                     className="w-full rounded-[var(--radius-control)] bg-[var(--surface)] border border-[var(--border)] px-3 py-2 pe-10 font-mono text-[13px] text-[var(--text)] focus:outline-none focus:border-[var(--focus-border)]"
                   />
                   <button
@@ -425,6 +448,20 @@ export const ProviderManagementTab: React.FC<ProviderManagementTabProps> = ({
                     {showApiKey ? <EyeOff className="w-4 h-4" strokeWidth={1.6} /> : <Eye className="w-4 h-4" strokeWidth={1.6} />}
                   </button>
                 </div>
+                {formType === "gemini" && (
+                  <p className="text-[12px] text-[var(--text-3)] pt-1 leading-relaxed">
+                    Get a free API key from{" "}
+                    <a
+                      href="https://aistudio.google.com/apikey"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[var(--accent)] underline underline-offset-2 hover:opacity-85"
+                    >
+                      Google AI Studio
+                    </a>
+                    , then click <span className="text-[var(--text-2)] font-medium">Test connection</span> to verify and load Gemini models.
+                  </p>
+                )}
               </label>
 
               {formType === "openai" && (

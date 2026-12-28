@@ -948,10 +948,35 @@ html.liquid-glass .app-workspace {
   background-color: var(--canvas);
 }
 
-html.liquid-glass[data-has-bg="true"] .settings-canvas,
-html.liquid-glass[data-has-bg="true"] .app-workspace,
-html.liquid-glass[data-has-bg="true"] .settings-header {
+@keyframes img-gen-shimmer {
+  0% { transform: translateX(-120%); }
+  100% { transform: translateX(120%); }
+}
+
+@keyframes img-gen-indeterminate {
+  0% { transform: translateX(-100%); width: 42%; }
+  50% { transform: translateX(70%); width: 52%; }
+  100% { transform: translateX(240%); width: 42%; }
+}
+
+.animate-img-shimmer {
+  animation: img-gen-shimmer 2.2s ease-in-out infinite;
+}
+
+.animate-img-indeterminate {
+  animation: img-gen-indeterminate 1.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+/* Keep background wallpaper visible in BOTH glass and non-glass modes */
+html[data-has-bg="true"] .settings-canvas,
+html[data-has-bg="true"] .app-workspace,
+html[data-has-bg="true"] .settings-header {
   background-color: transparent !important;
+}
+
+/* Hide sidebar cleanly while the fullscreen image viewer is open */
+html[data-image-viewer-open="true"] .app-sidebar-wrapper {
+  display: none !important;
 }
 
 @media (prefers-reduced-transparency: reduce) {

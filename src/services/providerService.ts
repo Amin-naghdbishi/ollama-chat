@@ -278,7 +278,11 @@ export const ProviderService = {
   /**
    * Fetch models for a single provider
    */
-  async fetchModelsForProvider(provider: AIProvider, settings: AppSettings): Promise<UnifiedModel[]> {
+  async fetchModelsForProvider(
+    provider: AIProvider,
+    settings: AppSettings,
+    throwOnError = false
+  ): Promise<UnifiedModel[]> {
     if (!provider.isEnabled) {
       return [];
     }
@@ -321,6 +325,7 @@ export const ProviderService = {
       }
     } catch (err: any) {
       console.warn(`Could not load models for provider ${provider.name}:`, err.message);
+      if (throwOnError) throw err;
       return [];
     }
   },
@@ -355,11 +360,12 @@ export const ProviderService = {
 
     const promises = enabledProviders.map(async (provider) => {
       try {
-        const models = await ProviderService.fetchModelsForProvider(provider, settings);
+        const models = await ProviderService.fetchModelsForProvider(provider, settings, true);
         // Update model count in provider object
         ProviderService.updateProvider(provider.id, {
           modelCount: models.length,
           status: "connected",
+          lastError: undefined,
           lastChecked: Date.now(),
         });
         return models;

@@ -141,9 +141,12 @@ async function startServer() {
       return;
     }
 
-    const headers: Record<string, string> = {
-      "Content-Type": req.headers["content-type"] || "application/json",
-    };
+    const method = req.method.toUpperCase();
+    const hasBody = ["POST", "PUT", "PATCH"].includes(method);
+    const headers: Record<string, string> = {};
+    if (hasBody) {
+      headers["Content-Type"] = (req.headers["content-type"] as string) || "application/json";
+    }
 
     if (targetApiKey) {
       headers["Authorization"] = targetApiKey.startsWith("Bearer ") ? targetApiKey : `Bearer ${targetApiKey}`;
@@ -165,7 +168,7 @@ async function startServer() {
       headers,
     };
 
-    if (["POST", "PUT", "PATCH"].includes(req.method.toUpperCase()) && req.body) {
+    if (hasBody && req.body) {
       fetchOptions.body = typeof req.body === "string" ? req.body : JSON.stringify(req.body);
     }
 

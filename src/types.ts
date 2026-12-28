@@ -1,6 +1,6 @@
 export type MessageRole = "system" | "user" | "assistant";
 
-export type ProviderType = "ollama" | "openai" | "openrouter" | "custom";
+export type ProviderType = "ollama" | "openai" | "openrouter" | "gemini" | "custom";
 
 export interface ProviderCapabilities {
   chat: boolean;
