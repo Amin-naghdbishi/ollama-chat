@@ -21,6 +21,7 @@ import { CodeBlock } from "./CodeBlock";
 import { AIStatusIndicator } from "./AIStatusIndicator";
 import { DropletsIndicator, formatElapsedSeconds } from "./DropletsIndicator";
 import { ImageViewerModal } from "./ImageViewerModal";
+import { SnakeMiniGame } from "./SnakeMiniGame";
 import { Language, getTranslation, isRtlText } from "../lib/i18n";
 
 interface MessageBubbleProps {
@@ -68,10 +69,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
   const [isUserExpanded, setIsUserExpanded] = useState(false);
   const [isLongUserMsg, setIsLongUserMsg] = useState(false);
   const [viewerImageUrl, setViewerImageUrl] = useState<string | null>(null);
-  const [loadedBaseImg, setLoadedBaseImg] = useState<boolean>(() => {
-    const createdAt = message.imageGeneration?.createdAt || 0;
-    return Date.now() - createdAt < 10 * 60 * 1000;
-  });
+  const [isSnakeOpen, setIsSnakeOpen] = useState(false);
   const [loadedFinalImg, setLoadedFinalImg] = useState<boolean>(() => {
     const createdAt = message.imageGeneration?.createdAt || 0;
     return Date.now() - createdAt < 10 * 60 * 1000;
@@ -381,135 +379,90 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                 </div>
 
                 <div
-                  className={`${
-                    message.imageGeneration.baseImageUrl && message.imageGeneration.status === "completed"
-                      ? "grid grid-cols-1 sm:grid-cols-2 gap-2.5 w-full max-w-[720px]"
-                      : containerWidthClass
-                  }`}
+                  className={`${containerWidthClass} rounded-[var(--radius-card)] overflow-hidden relative bg-[var(--surface-raised)] border border-[var(--border)] flex items-center justify-center`}
+                  style={{ aspectRatio: `${genWidth} / ${genHeight}` }}
                 >
-                  {/* Stage 1 Base Image (shown immediately once Node 10 finishes, or click-to-load for older saved messages) */}
-                  {message.imageGeneration.baseImageUrl && (
-                    <div className="space-y-1">
-                      <div
-                        className="w-full rounded-[var(--radius-card)] overflow-hidden relative bg-[var(--surface-raised)] border border-[var(--border)] flex items-center justify-center"
-                        style={{ aspectRatio: `${genWidth} / ${genHeight}` }}
+                  {message.imageGeneration.status === "completed" && message.imageGeneration.imageUrl ? (
+                    loadedFinalImg ? (
+                      <img
+                        src={message.imageGeneration.imageUrl}
+                        alt="Generated visual output"
+                        loading="lazy"
+                        decoding="async"
+                        className="w-full h-full object-contain cursor-pointer hover:opacity-95 transition-opacity"
+                        onClick={() => setViewerImageUrl(message.imageGeneration!.imageUrl!)}
+                      />
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setLoadedFinalImg(true)}
+                        className="w-full h-full flex flex-col items-center justify-center gap-2 text-[var(--text-2)] hover:text-[var(--text)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
                       >
-                        {loadedBaseImg ? (
-                          <img
-                            src={message.imageGeneration.baseImageUrl}
-                            alt="Base generated visual"
-                            loading="lazy"
-                            decoding="async"
-                            className="w-full h-full object-contain cursor-pointer hover:opacity-95 transition-opacity"
-                            onClick={() => setViewerImageUrl(message.imageGeneration!.baseImageUrl!)}
-                          />
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => setLoadedBaseImg(true)}
-                            className="w-full h-full flex flex-col items-center justify-center gap-2 text-[var(--text-2)] hover:text-[var(--text)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
-                          >
-                            <ImageIcon className="w-6 h-6 text-[var(--accent)]" strokeWidth={1.6} />
-                            <span className="text-[12.5px] font-medium">
-                              {language === "fa" ? "نمایش تصویر پایه" : "Load base image"}
-                            </span>
-                          </button>
-                        )}
-                        <span className="absolute top-2 start-2 px-1.5 py-0.5 rounded bg-black/60 text-white/90 text-[10.5px] font-mono pointer-events-none">
-                          {language === "fa" ? "پایه (۱)" : "Base (1)"}
+                        <ImageIcon className="w-7 h-7 text-[var(--accent)]" strokeWidth={1.6} />
+                        <span className="text-[13px] font-medium">
+                          {language === "fa" ? "نمایش تصویر" : "Load image"}
                         </span>
-                      </div>
+                      </button>
+                    )
+                  ) : message.imageGeneration.status === "failed" || message.imageGeneration.status === "interrupted" ? (
+                    <div className="w-full h-full flex items-center justify-center text-[13px] text-[var(--text-3)] px-4 text-center">
+                      {message.imageGeneration.status === "failed"
+                        ? language === "fa"
+                          ? "تولید تصویر ناموفق بود"
+                          : "Unable to render image"
+                        : language === "fa"
+                          ? "تولید تصویر متوقف شد"
+                          : "Generation stopped"}
                     </div>
-                  )}
-
-                  {/* Main / Final Image Frame (or Stage 2 Progress while Base is already visible) */}
-                  {(message.imageGeneration.status === "completed" || !message.imageGeneration.baseImageUrl || message.imageGeneration.status === "processing" || message.imageGeneration.status === "queued") && (
+                  ) : (
                     <div
-                      className="w-full rounded-[var(--radius-card)] overflow-hidden relative bg-[var(--surface-raised)] border border-[var(--border)] flex items-center justify-center"
-                      style={{ aspectRatio: `${genWidth} / ${genHeight}` }}
+                      className="relative w-full h-full overflow-hidden flex flex-col items-center justify-center select-none"
+                      style={{ backgroundColor: "var(--surface-raised)" }}
                     >
-                      {message.imageGeneration.status === "completed" && message.imageGeneration.imageUrl ? (
-                        <>
-                          {loadedFinalImg ? (
-                            <img
-                              src={message.imageGeneration.imageUrl}
-                              alt="Generated visual output"
-                              loading="lazy"
-                              decoding="async"
-                              className="w-full h-full object-contain cursor-pointer hover:opacity-95 transition-opacity"
-                              onClick={() => setViewerImageUrl(message.imageGeneration!.imageUrl!)}
-                            />
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => setLoadedFinalImg(true)}
-                              className="w-full h-full flex flex-col items-center justify-center gap-2 text-[var(--text-2)] hover:text-[var(--text)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
-                            >
-                              <ImageIcon className="w-7 h-7 text-[var(--accent)]" strokeWidth={1.6} />
-                              <span className="text-[13px] font-medium">
-                                {language === "fa" ? "نمایش تصویر" : "Load image"}
-                              </span>
-                            </button>
-                          )}
-                          {message.imageGeneration.baseImageUrl && (
-                            <span className="absolute top-2 start-2 px-1.5 py-0.5 rounded bg-black/60 text-white/90 text-[10.5px] font-mono pointer-events-none">
-                              {language === "fa" ? "نهایی (۲)" : "Final (2)"}
-                            </span>
-                          )}
-                        </>
-                      ) : message.imageGeneration.status === "failed" || message.imageGeneration.status === "interrupted" ? (
-                        <div className="w-full h-full flex items-center justify-center text-[13px] text-[var(--text-3)] px-4 text-center">
-                          {message.imageGeneration.status === "failed"
-                            ? language === "fa"
-                              ? "تولید تصویر ناموفق بود"
-                              : "Unable to render image"
-                            : language === "fa"
-                              ? "تولید تصویر متوقف شد"
-                              : "Generation stopped"}
-                        </div>
+                      {/* Theme-adaptive flowing aurora mesh */}
+                      <div
+                        aria-hidden="true"
+                        className="absolute -top-1/3 -left-1/3 w-4/5 h-4/5 rounded-full blur-3xl opacity-45 animate-flow-1"
+                        style={{
+                          background: "radial-gradient(circle, var(--accent) 0%, transparent 72%)",
+                        }}
+                      />
+                      <div
+                        aria-hidden="true"
+                        className="absolute -bottom-1/3 -right-1/4 w-4/5 h-4/5 rounded-full blur-3xl opacity-35 animate-flow-2"
+                        style={{
+                          background:
+                            "radial-gradient(circle, color-mix(in srgb, var(--accent) 55%, var(--text-2)) 0%, transparent 72%)",
+                        }}
+                      />
+                      <div
+                        aria-hidden="true"
+                        className="absolute top-1/4 left-1/4 w-3/4 h-3/4 rounded-full blur-2xl opacity-30 animate-flow-3"
+                        style={{
+                          background:
+                            "radial-gradient(circle, color-mix(in srgb, var(--accent-hover-token) 65%, var(--surface-active)) 0%, transparent 72%)",
+                        }}
+                      />
+
+                      {/* Subtle theme-adaptive shimmer sweep */}
+                      <div
+                        aria-hidden="true"
+                        className="absolute inset-0 animate-img-shimmer pointer-events-none"
+                        style={{
+                          background:
+                            "linear-gradient(105deg, transparent 20%, color-mix(in srgb, var(--text) 10%, transparent) 50%, transparent 80%)",
+                        }}
+                      />
+
+                      {isSnakeOpen ? (
+                        <SnakeMiniGame
+                          language={language}
+                          onExit={() => setIsSnakeOpen(false)}
+                        />
                       ) : (
-                        <div
-                          className="relative w-full h-full overflow-hidden flex flex-col items-center justify-center select-none"
-                          style={{ backgroundColor: "var(--surface-raised)" }}
-                        >
-                          {/* Theme-adaptive flowing aurora mesh */}
-                          <div
-                            aria-hidden="true"
-                            className="absolute -top-1/3 -left-1/3 w-4/5 h-4/5 rounded-full blur-3xl opacity-45 animate-flow-1"
-                            style={{
-                              background: "radial-gradient(circle, var(--accent) 0%, transparent 72%)",
-                            }}
-                          />
-                          <div
-                            aria-hidden="true"
-                            className="absolute -bottom-1/3 -right-1/4 w-4/5 h-4/5 rounded-full blur-3xl opacity-35 animate-flow-2"
-                            style={{
-                              background:
-                                "radial-gradient(circle, color-mix(in srgb, var(--accent) 55%, var(--text-2)) 0%, transparent 72%)",
-                            }}
-                          />
-                          <div
-                            aria-hidden="true"
-                            className="absolute top-1/4 left-1/4 w-3/4 h-3/4 rounded-full blur-2xl opacity-30 animate-flow-3"
-                            style={{
-                              background:
-                                "radial-gradient(circle, color-mix(in srgb, var(--accent-hover-token) 65%, var(--surface-active)) 0%, transparent 72%)",
-                            }}
-                          />
-
-                          {/* Subtle theme-adaptive shimmer sweep */}
-                          <div
-                            aria-hidden="true"
-                            className="absolute inset-0 animate-img-shimmer pointer-events-none"
-                            style={{
-                              background:
-                                "linear-gradient(105deg, transparent 20%, color-mix(in srgb, var(--text) 10%, transparent) 50%, transparent 80%)",
-                            }}
-                          />
-
-                          {/* Clean numeric percentage only */}
+                        <div className="relative z-10 flex flex-col items-center gap-3 tabular-nums">
                           {hasDefensibleProgress && (
-                            <div className="relative z-10 flex flex-col items-center gap-0.5 tabular-nums">
+                            <div className="flex flex-col items-center gap-0.5">
                               <span className="text-[24px] font-semibold font-mono text-[var(--text)] leading-none">
                                 {message.imageGeneration.progress}%
                               </span>
@@ -523,28 +476,36 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                             </div>
                           )}
 
-                          {/* Bottom progress bar */}
-                          <div
-                            className="absolute inset-x-0 bottom-0 h-1.5 overflow-hidden"
-                            style={{ backgroundColor: "color-mix(in srgb, var(--text) 12%, transparent)" }}
+                          <button
+                            type="button"
+                            onClick={() => setIsSnakeOpen(true)}
+                            className="px-3 py-1 rounded-full bg-[var(--surface)]/80 border border-[var(--border)] text-[12px] text-[var(--text-2)] hover:text-[var(--text)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
                           >
-                            {hasDefensibleProgress ? (
-                              <div
-                                className="h-full transition-[width] duration-300 ease-out"
-                                style={{
-                                  width: `${Math.min(100, Math.max(2, message.imageGeneration.progress || 0))}%`,
-                                  backgroundColor: "var(--accent)",
-                                }}
-                              />
-                            ) : (
-                              <div
-                                className="h-full animate-img-indeterminate"
-                                style={{ backgroundColor: "var(--accent)" }}
-                              />
-                            )}
-                          </div>
+                            {language === "fa" ? "بازی مار" : "Play Snake"}
+                          </button>
                         </div>
                       )}
+
+                      {/* Bottom progress bar */}
+                      <div
+                        className="absolute inset-x-0 bottom-0 h-1.5 overflow-hidden z-30"
+                        style={{ backgroundColor: "color-mix(in srgb, var(--text) 12%, transparent)" }}
+                      >
+                        {hasDefensibleProgress ? (
+                          <div
+                            className="h-full transition-[width] duration-300 ease-out"
+                            style={{
+                              width: `${Math.min(100, Math.max(2, message.imageGeneration.progress || 0))}%`,
+                              backgroundColor: "var(--accent)",
+                            }}
+                          />
+                        ) : (
+                          <div
+                            className="h-full animate-img-indeterminate"
+                            style={{ backgroundColor: "var(--accent)" }}
+                          />
+                        )}
+                      </div>
                     </div>
                   )}
                 </div>

@@ -81,6 +81,9 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState<boolean>(false);
   const dragStart = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const pinchStartDist = useRef<number | null>(null);
+  const pinchStartZoom = useRef<number>(1);
+  const lastTapTime = useRef<number>(0);
 
   // Error state
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -138,6 +141,57 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
   };
 
   const handleMouseUp = () => setIsDragging(false);
+
+  const getTouchDistance = (t1: React.Touch, t2: React.Touch) => {
+    const dx = t1.clientX - t2.clientX;
+    const dy = t1.clientY - t2.clientY;
+    return Math.hypot(dx, dy);
+  };
+
+  const handleTouchStart = (e: React.TouchEvent) => {
+    if (e.touches.length === 2) {
+      pinchStartDist.current = getTouchDistance(e.touches[0], e.touches[1]);
+      pinchStartZoom.current = zoom;
+      setIsDragging(false);
+    } else if (e.touches.length === 1) {
+      const now = Date.now();
+      if (now - lastTapTime.current < 280) {
+        if (zoom > 1.2) {
+          setZoom(1);
+          setPan({ x: 0, y: 0 });
+        } else {
+          setZoom(2.5);
+        }
+        lastTapTime.current = 0;
+        return;
+      }
+      lastTapTime.current = now;
+      setIsDragging(true);
+      dragStart.current = {
+        x: e.touches[0].clientX - pan.x,
+        y: e.touches[0].clientY - pan.y,
+      };
+    }
+  };
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    if (e.touches.length === 2 && pinchStartDist.current) {
+      const dist = getTouchDistance(e.touches[0], e.touches[1]);
+      const ratio = dist / pinchStartDist.current;
+      const nextZoom = Math.min(5, Math.max(0.5, +(pinchStartZoom.current * ratio).toFixed(2)));
+      setZoom(nextZoom);
+    } else if (e.touches.length === 1 && isDragging) {
+      setPan({
+        x: e.touches[0].clientX - dragStart.current.x,
+        y: e.touches[0].clientY - dragStart.current.y,
+      });
+    }
+  };
+
+  const handleTouchEnd = () => {
+    pinchStartDist.current = null;
+    setIsDragging(false);
+  };
 
   const handleDownloadImage = () => {
     if (onDownload) {
@@ -342,7 +396,11 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
         onMouseMove={handleMouseMove}
         onMouseUp={handleMouseUp}
         onMouseLeave={handleMouseUp}
-        style={{ cursor: isDragging ? "grabbing" : "grab" }}
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
+        onTouchCancel={handleTouchEnd}
+        style={{ cursor: isDragging ? "grabbing" : "grab", touchAction: "none" }}
       >
         <div
           className="transition-transform duration-75 ease-out select-none relative flex items-center justify-center"

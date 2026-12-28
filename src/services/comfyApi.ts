@@ -392,14 +392,6 @@ class ComfyApiService {
           vae: ["142", 2],
         },
       },
-      // Save Stage 1 base image immediately so the user can view it while Stage 2 runs
-      "10": {
-        class_type: "SaveImage",
-        inputs: {
-          filename_prefix: "OllamaChat_BigLust_Base",
-          images: ["8", 0],
-        },
-      },
       "54": {
         class_type: "ImageScaleBy",
         inputs: {
@@ -452,22 +444,12 @@ class ComfyApiService {
           vae: ["142", 2],
         },
       },
-      // Node 78 (downscale) is bypassed (mode: 4) in original workflow, so 52 feeds directly into 74
-      "74": {
-        class_type: "Image Film Grain",
-        inputs: {
-          image: ["52", 0],
-          strength: 0.03,
-          grain_size: 1.5,
-          color: 0.0,
-          seed: 1,
-        },
-      },
+      // Node 78 (downscale) and Node 74 (optional grain) removed — VAEDecode 52 feeds directly into SaveImage 51
       "51": {
         class_type: "SaveImage",
         inputs: {
           filename_prefix: "OllamaChat_BigLust",
-          images: ["74", 0],
+          images: ["52", 0],
         },
       },
     };
