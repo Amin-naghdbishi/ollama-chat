@@ -1,49 +1,33 @@
 import React, { useState, useEffect } from "react";
 import {
   ArrowLeft,
-  Settings as SettingsIcon,
+  ChevronDown,
   Palette,
   Terminal,
   Server,
   Sliders,
-  ShieldCheck,
   Check,
-  RefreshCw,
   Trash2,
-  Sun,
-  Moon,
-  Monitor,
   Cpu,
-  HelpCircle,
-  HardDrive,
   Info,
-  ExternalLink,
-  Keyboard,
   Globe,
-  SlidersHorizontal,
-  FileCode,
-  Zap,
-  CheckCircle2,
-  XCircle,
-  AlertTriangle,
-  Plus,
-  Edit2,
-  Copy,
-  Download,
-  Upload,
-  Sparkles,
   Brain,
-  Save,
-  Image as ImageIcon,
 } from "lucide-react";
-import { AIProvider, AppSettings, ConnectionStatus, Conversation, GlassThemeConfig, OllamaModel, UnifiedModel } from "../../types";
-import { OllamaApi } from "../../services/ollamaApi";
-import { BUILTIN_THEMES, ThemeEngine } from "../../lib/themeEngine";
-import { formatBytes } from "../../lib/formatters";
+import {
+  AIProvider,
+  AppSettings,
+  ConnectionStatus,
+  Conversation,
+  OllamaModel,
+  UnifiedModel,
+} from "../../types";
+import { ThemeEngine } from "../../lib/themeEngine";
+import { BackgroundSettings, DEFAULT_BACKGROUND_SETTINGS } from "../../lib/backgroundStore";
 import { Language, getTranslation } from "../../lib/i18n";
 import { DEFAULT_IMAGE_PROMPT_INSTRUCTIONS } from "../../lib/storage";
 import { ModelManagementTab } from "../settings/ModelManagementTab";
 import { ProviderManagementTab } from "../settings/ProviderManagementTab";
+import { AppearanceTab } from "../settings/AppearanceTab";
 import { ContextExplorerView } from "./ContextExplorerView";
 
 export type SettingsTabId =
@@ -76,7 +60,60 @@ interface SettingsViewProps {
   onClearAllData: () => void;
   conversations?: Conversation[];
   activeConversationId?: string | null;
+  backgroundImageUrl?: string | null;
+  backgroundSettings?: BackgroundSettings;
+  onChangeBackgroundSettings?: (next: BackgroundSettings) => void;
+  onUploadBackgroundImage?: (dataUrl: string) => Promise<void>;
+  onRemoveBackgroundImage?: () => Promise<void>;
 }
+
+const ToggleSwitch: React.FC<{
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  label: string;
+}> = ({ checked, onChange, label }) => (
+  <button
+    type="button"
+    role="switch"
+    aria-checked={checked}
+    aria-label={label}
+    onClick={() => onChange(!checked)}
+    className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors cursor-pointer ${
+      checked
+        ? "bg-[var(--accent)] border-[var(--accent)]"
+        : "bg-[var(--surface-raised)] border-[var(--border-strong-token)]"
+    }`}
+  >
+    <span
+      className={`inline-block h-3.5 w-3.5 rounded-full transition-transform ${
+        checked
+          ? "translate-x-[18px] rtl:-translate-x-[18px] bg-[var(--accent-ink)]"
+          : "translate-x-[2px] rtl:-translate-x-[2px] bg-[var(--text-2)]"
+      }`}
+    />
+  </button>
+);
+
+const SettingRow: React.FC<{
+  label: string;
+  description?: string;
+  control: React.ReactNode;
+  noBorder?: boolean;
+}> = ({ label, description, control, noBorder }) => (
+  <div
+    className={`flex items-center justify-between gap-6 py-4 ${
+      noBorder ? "" : "border-b border-[var(--border-subtle-token)]"
+    }`}
+  >
+    <div className="min-w-0 space-y-0.5">
+      <div className="text-[14px] font-medium text-[var(--text)] leading-snug">{label}</div>
+      {description && (
+        <p className="text-[13px] text-[var(--text-3)] leading-relaxed">{description}</p>
+      )}
+    </div>
+    <div className="shrink-0">{control}</div>
+  </div>
+);
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
   initialTab = "general",
@@ -94,64 +131,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onRefreshConnection,
   onOpenModelDetails,
   onOpenModelProfile,
-  onOpenThemeBuilder,
   onClearAllData,
   conversations = [],
   activeConversationId = null,
+  backgroundImageUrl = null,
+  backgroundSettings = DEFAULT_BACKGROUND_SETTINGS,
+  onChangeBackgroundSettings = () => {},
+  onUploadBackgroundImage = async () => {},
+  onRemoveBackgroundImage = async () => {},
 }) => {
   const [activeTab, setActiveTab] = useState<SettingsTabId>(initialTab);
   const [formData, setFormData] = useState<AppSettings>({ ...settings });
-  const bgImageInputRef = React.useRef<HTMLInputElement>(null);
-
-  // Independent Glass Dark and Glass Light Theme Configurations
-  const activeGlassId: "glass-dark" | "glass-light" =
-    formData.theme === "glass-light" ? "glass-light" : "glass-dark";
-  const [glassDarkConfig, setGlassDarkConfig] = useState<GlassThemeConfig>(() =>
-    ThemeEngine.getGlassThemeConfig("glass-dark")
-  );
-  const [glassLightConfig, setGlassLightConfig] = useState<GlassThemeConfig>(() =>
-    ThemeEngine.getGlassThemeConfig("glass-light")
-  );
-
-  const activeGlassConfig = activeGlassId === "glass-dark" ? glassDarkConfig : glassLightConfig;
-
-  const handleUpdateActiveGlass = (updates: Partial<GlassThemeConfig>) => {
-    if (activeGlassId === "glass-dark") {
-      const updated = { ...glassDarkConfig, ...updates, id: "glass-dark" as const };
-      setGlassDarkConfig(updated);
-      ThemeEngine.applyLiveGlassTheme(updated);
-    } else {
-      const updated = { ...glassLightConfig, ...updates, id: "glass-light" as const };
-      setGlassLightConfig(updated);
-      ThemeEngine.applyLiveGlassTheme(updated);
-    }
-  };
-
-  const handleSaveActiveGlassTheme = () => {
-    const configToSave = activeGlassId === "glass-dark" ? glassDarkConfig : glassLightConfig;
-    ThemeEngine.saveGlassThemeConfig(configToSave);
-    ThemeEngine.applyTheme(activeGlassId, configToSave);
-    handleAutoSave({ ...formData, theme: activeGlassId });
-  };
-
-  const handleBackgroundImageSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const dataUrl = event.target?.result as string;
-      if (dataUrl) {
-        handleUpdateActiveGlass({ chatBackgroundImage: dataUrl });
-      }
-    };
-    reader.readAsDataURL(file);
-    e.target.value = "";
-  };
-  const [selectedPromptModel, setSelectedPromptModel] = useState<string>(
-    selectedModel || (models[0]?.name ?? "gemma3:4b")
-  );
-  const [testStatus, setTestStatus] = useState<ConnectionStatus | null>(null);
-  const [isTesting, setIsTesting] = useState(false);
+  const [showChatAdvanced, setShowChatAdvanced] = useState(false);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   const [saveToast, setSaveToast] = useState(false);
 
@@ -159,183 +150,103 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setFormData({ ...settings });
   }, [settings]);
 
-  useEffect(() => {
-    if (selectedModel) {
-      setSelectedPromptModel(selectedModel);
-    } else if (models.length > 0 && !selectedPromptModel) {
-      setSelectedPromptModel(models[0].name);
-    }
-  }, [selectedModel, models]);
-
-  const handleTestConnection = async () => {
-    setIsTesting(true);
-    setTestStatus(null);
-    const result = await OllamaApi.checkHealth(formData);
-    setTestStatus(result);
-    setIsTesting(false);
-  };
-
   const handleAutoSave = (updated: AppSettings) => {
     setFormData(updated);
     onSaveSettings(updated);
     setSaveToast(true);
-    setTimeout(() => setSaveToast(false), 2000);
+    setTimeout(() => setSaveToast(false), 1800);
   };
 
   const handleSelectTheme = (themeId: string) => {
     const updated = { ...formData, theme: themeId };
     setFormData(updated);
-    if (themeId === "glass-dark") {
-      ThemeEngine.applyTheme("glass-dark", glassDarkConfig);
-    } else if (themeId === "glass-light") {
-      ThemeEngine.applyTheme("glass-light", glassLightConfig);
-    } else {
-      ThemeEngine.applyTheme(themeId);
-    }
+    ThemeEngine.applyTheme(themeId);
     onSaveSettings(updated);
+    setSaveToast(true);
+    setTimeout(() => setSaveToast(false), 1800);
   };
-
-  const updateModelPrompt = (modelName: string, promptValue: string) => {
-    const updated = {
-      ...formData,
-      modelSystemPrompts: {
-        ...formData.modelSystemPrompts,
-        [modelName]: promptValue,
-      },
-    };
-    handleAutoSave(updated);
-  };
-
-  const currentModelPrompt = formData.modelSystemPrompts?.[selectedPromptModel] || "";
 
   const lang: Language = formData.language || "en";
   const t = (key: Parameters<typeof getTranslation>[1]) => getTranslation(lang, key);
 
-  const navItems: Array<{ id: SettingsTabId; label: string; icon: React.ReactNode; description: string }> = [
-    {
-      id: "general",
-      label: t("tabGeneral"),
-      icon: <Globe className="w-4 h-4" />,
-      description: lang === "fa" ? "زبان، ورودی و پیمایش" : "Language, input & scrolling",
-    },
-    {
-      id: "appearance",
-      label: t("tabAppearance"),
-      icon: <Palette className="w-4 h-4" />,
-      description: lang === "fa" ? "تم‌ها و رنگ‌ها" : "Themes & colors",
-    },
-    {
-      id: "chat",
-      label: t("tabChat"),
-      icon: <Terminal className="w-4 h-4" />,
-      description: lang === "fa" ? "پرامپت‌های سیستم و پارامترها" : "System prompts & parameters",
-    },
-    {
-      id: "models",
-      label: t("tabModelManagement"),
-      icon: <Cpu className="w-4 h-4" />,
-      description: lang === "fa" ? "مدل‌های من، کشف و دانلودها" : "My models, discover & downloads",
-    },
-    {
-      id: "providers",
-      label: t("tabProviderManagement"),
-      icon: <Server className="w-4 h-4" />,
-      description: lang === "fa" ? "اولاما، اوپن‌ای‌آی و اوپن‌روتر" : "Ollama, OpenAI & OpenRouter",
-    },
-    {
-      id: "context-explorer",
-      label: t("tabContextExplorer"),
-      icon: <Brain className="w-4 h-4" />,
-      description: lang === "fa" ? "مدیریت حافظه، فشرده‌سازی و بازیابی" : "Memory, compression & recall",
-    },
-    {
-      id: "advanced",
-      label: t("tabAdvanced"),
-      icon: <Sliders className="w-4 h-4" />,
-      description: lang === "fa" ? "ذخیره‌سازی و مدیریت داده‌ها" : "Storage & data management",
-    },
-    {
-      id: "about",
-      label: t("tabAbout"),
-      icon: <Info className="w-4 h-4" />,
-      description: lang === "fa" ? "اطلاعات برنامه و محیط اجرا" : "App & environment information",
-    },
+  const navItems: Array<{ id: SettingsTabId; label: string; icon: React.ReactNode }> = [
+    { id: "general", label: t("tabGeneral"), icon: <Globe className="w-4 h-4" strokeWidth={1.6} /> },
+    { id: "appearance", label: t("tabAppearance"), icon: <Palette className="w-4 h-4" strokeWidth={1.6} /> },
+    { id: "chat", label: t("tabChat"), icon: <Terminal className="w-4 h-4" strokeWidth={1.6} /> },
+    { id: "models", label: t("tabModelManagement"), icon: <Cpu className="w-4 h-4" strokeWidth={1.6} /> },
+    { id: "providers", label: t("tabProviderManagement"), icon: <Server className="w-4 h-4" strokeWidth={1.6} /> },
+    { id: "context-explorer", label: t("tabContextExplorer"), icon: <Brain className="w-4 h-4" strokeWidth={1.6} /> },
+    { id: "advanced", label: t("tabAdvanced"), icon: <Sliders className="w-4 h-4" strokeWidth={1.6} /> },
+    { id: "about", label: t("tabAbout"), icon: <Info className="w-4 h-4" strokeWidth={1.6} /> },
   ];
 
+  const isWideTab =
+    activeTab === "context-explorer" || activeTab === "models" || activeTab === "providers";
+
   return (
-    <div className="flex-1 flex flex-col h-full overflow-hidden bg-[var(--bg-primary,#131418)] animate-fadeIn">
-      {/* Top Header with clean Back button */}
-      <header className="h-14 bg-[var(--bg-header,#0d0d0d)]/90 backdrop-blur-md border-b border-[var(--border-color,#282a36)] px-4 sm:px-6 flex items-center justify-between z-10 shrink-0 select-none">
-        <div className="flex items-center gap-3">
+    <div className="settings-canvas flex-1 flex flex-col h-full overflow-hidden bg-[var(--canvas)] text-[var(--text)] font-sans-ui">
+      {/* Calm Top Bar */}
+      <header className="settings-header h-14 border-b border-[var(--border-subtle-token)] px-4 sm:px-6 flex items-center justify-between shrink-0 bg-[var(--canvas)]">
+        <div className="flex items-center gap-3 min-w-0">
           <button
+            type="button"
             onClick={onBack}
-            className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[var(--btn-bg,#1c1e27)] hover:bg-[var(--btn-hover,#262834)] border border-[var(--border-color,#282a36)] text-xs font-medium text-[var(--text-primary,#e6e9f0)] hover:text-white transition-all shadow-xs cursor-pointer group"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-[var(--radius-control)] text-sm sm:text-xs font-medium text-[var(--text-2)] hover:text-[var(--text)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
             title={t("backToChat")}
           >
-            <ArrowLeft className="w-4 h-4 text-[var(--accent-color,#818cf8)] group-hover:-translate-x-0.5 rtl:group-hover:translate-x-0.5 rtl:rotate-180 transition-transform" />
+            <ArrowLeft className="w-4 h-4 rtl:rotate-180" strokeWidth={1.6} />
             <span>{t("backToChat")}</span>
           </button>
 
-          <div className="h-4 w-px bg-[var(--border-color,#282a36)]" />
+          <span className="h-4 w-px bg-[var(--border-subtle-token)]" />
 
-          <div className="flex items-center gap-2">
-            <SettingsIcon className="w-4 h-4 text-[var(--accent-color,#818cf8)]" />
-            <h1 className="font-semibold text-sm text-[var(--text-primary,#e6e9f0)]">{t("settings")}</h1>
-          </div>
+          <h1 className="font-serif-display text-[19px] font-medium text-[var(--text)] tracking-[-0.01em] truncate">
+            {t("settings")}
+          </h1>
         </div>
 
         {saveToast && (
-          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-950/60 border border-emerald-800/80 text-emerald-300 text-xs font-mono animate-fadeIn">
-            <Check className="w-3.5 h-3.5" />
+          <div className="flex items-center gap-1.5 text-xs text-[var(--text-2)] animate-fadeIn">
+            <Check className="w-3.5 h-3.5 text-[var(--success-token)]" strokeWidth={1.8} />
             <span>{t("saved")}</span>
           </div>
         )}
       </header>
 
-      {/* Main Settings Two-Column Layout */}
-      <div className="flex-1 flex overflow-hidden">
-        {/* Settings Sub-Sidebar (Left Navigation) */}
-        <aside className="w-56 sm:w-64 bg-[var(--bg-secondary,#191a21)] border-r rtl:border-l rtl:border-r-0 border-[var(--border-color,#282a36)] flex flex-col shrink-0 overflow-y-auto custom-scrollbar p-3 space-y-1">
-          <div className="px-2 py-1.5 text-[11px] font-bold text-[var(--text-muted,#6b7280)] uppercase tracking-wider">
-            {t("preferencesCategory")}
-          </div>
-
-          {navItems.map((item) => {
-            const isActive = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                onClick={() => setActiveTab(item.id)}
-                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm sm:text-xs font-medium transition-all text-left rtl:text-right cursor-pointer ${
-                  isActive
-                    ? "bg-[var(--bg-surface,#1f212a)] text-[var(--text-primary,#e6e9f0)] border border-[var(--border-color,#282a36)] shadow-xs ring-1 ring-[var(--accent-color,#818cf8)]/20"
-                    : "text-[var(--text-secondary,#9ba3b2)] hover:text-[var(--text-primary,#e6e9f0)] hover:bg-[var(--btn-hover,#262834)]"
-                }`}
-              >
-                <div
-                  className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+      {/* Main Layout: Narrow Left Nav + Centered Content Column */}
+      <div className="flex-1 flex flex-col md:flex-row overflow-hidden">
+        {/* Left Navigation (horizontal strip on narrow screens) */}
+        <aside className="md:w-[220px] shrink-0 border-b md:border-b-0 md:border-e border-[var(--border-subtle-token)] bg-[var(--sidebar-bg)] overflow-x-auto md:overflow-y-auto custom-scrollbar">
+          <nav className="flex md:flex-col gap-0.5 p-2 md:p-3 min-w-max md:min-w-0" aria-label={t("settings")}>
+            {navItems.map((item) => {
+              const isActive = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setActiveTab(item.id)}
+                  className={`flex items-center gap-2.5 px-3 py-2 rounded-[var(--radius-control)] text-[13.5px] whitespace-nowrap transition-colors text-start cursor-pointer ${
                     isActive
-                      ? "bg-[var(--accent-color,#818cf8)]/15 text-[var(--accent-color,#818cf8)]"
-                      : "bg-[var(--btn-bg,#1c1e27)] text-[var(--text-muted,#6b7280)]"
+                      ? "bg-[var(--surface-active)] text-[var(--text)] font-medium"
+                      : "text-[var(--text-2)] hover:text-[var(--text)] hover:bg-[var(--sidebar-hover)] font-normal"
                   }`}
                 >
-                  {item.icon}
-                </div>
-                <div className="flex flex-col overflow-hidden">
-                  <span className="font-semibold text-sm sm:text-xs text-[var(--text-primary,#e6e9f0)]">{item.label}</span>
-                  <span className="text-[11px] sm:text-[10px] text-[var(--text-muted,#6b7280)] truncate">{item.description}</span>
-                </div>
-              </button>
-            );
-          })}
+                  <span className={isActive ? "text-[var(--text)]" : "text-[var(--text-3)]"}>
+                    {item.icon}
+                  </span>
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+          </nav>
         </aside>
 
-        {/* Settings Content (Right Panel) */}
+        {/* Content Pane */}
         <main
-          className={`flex-1 ${
+          className={`settings-canvas flex-1 bg-[var(--canvas)] ${
             activeTab === "context-explorer"
-              ? "overflow-hidden bg-[var(--bg-primary,#131418)]"
-              : "overflow-y-auto p-5 sm:p-8 custom-scrollbar bg-[var(--bg-primary,#131418)]"
+              ? "overflow-hidden flex flex-col"
+              : "overflow-y-auto px-5 py-7 sm:px-10 sm:py-10 custom-scrollbar"
           }`}
         >
           {activeTab === "context-explorer" ? (
@@ -350,682 +261,449 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               isEmbeddedInSettings={true}
             />
           ) : (
-            <div className="max-w-3xl mx-auto space-y-4">
+            <div
+              className={`mx-auto w-full ${
+                isWideTab ? "max-w-[820px]" : "max-w-[var(--settings-max-width)]"
+              }`}
+            >
               {/* TAB 1: GENERAL */}
               {activeTab === "general" && (
-              <div className="space-y-4 animate-fadeIn">
-                <div>
-                  <h2 className="text-sm font-bold text-[var(--text-primary,#e6e9f0)]">{t("generalHeading")}</h2>
-                </div>
-
-                <div className="p-3.5 rounded-xl bg-[var(--bg-surface,#1f212a)] border border-[var(--border-color,#282a36)] space-y-3">
-                  <h3 className="text-sm sm:text-xs font-semibold text-[var(--accent-color,#818cf8)] uppercase tracking-wider">
-                    {t("languageAndDirection")}
-                  </h3>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <button
-                      type="button"
-                      onClick={() => handleAutoSave({ ...formData, language: "en" })}
-                      className={`px-3 py-2.5 rounded-xl border text-left rtl:text-right transition-all cursor-pointer flex items-center justify-between ${
-                        formData.language === "en"
-                          ? "border-[var(--accent-color,#818cf8)] bg-[var(--bg-secondary,#191a21)] ring-1 ring-[var(--accent-color,#818cf8)]/30"
-                          : "border-[var(--border-color,#282a36)] bg-[var(--bg-primary,#131418)]/70 hover:border-[var(--text-muted,#6b7280)]"
-                      }`}
-                    >
-                      <span className="font-medium text-sm sm:text-xs text-[var(--text-primary,#e6e9f0)]">{t("languageEnglish")}</span>
-                      {formData.language === "en" && <Check className="w-4 h-4 text-[var(--accent-color,#818cf8)]" />}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleAutoSave({ ...formData, language: "fa" })}
-                      className={`px-3 py-2.5 rounded-xl border text-left rtl:text-right transition-all cursor-pointer flex items-center justify-between ${
-                        formData.language === "fa"
-                          ? "border-[var(--accent-color,#818cf8)] bg-[var(--bg-secondary,#191a21)] ring-1 ring-[var(--accent-color,#818cf8)]/30"
-                          : "border-[var(--border-color,#282a36)] bg-[var(--bg-primary,#131418)]/70 hover:border-[var(--text-muted,#6b7280)]"
-                      }`}
-                    >
-                      <span className="font-medium text-sm sm:text-xs text-[var(--text-primary,#e6e9f0)] font-vazir">{t("languagePersian")}</span>
-                      {formData.language === "fa" && <Check className="w-4 h-4 text-[var(--accent-color,#818cf8)]" />}
-                    </button>
-                  </div>
-                </div>
-
-                <div className="p-3.5 rounded-xl bg-[var(--bg-surface,#1f212a)] border border-[var(--border-color,#282a36)] space-y-3">
-                  <h3 className="text-sm sm:text-xs font-semibold text-[var(--accent-color,#818cf8)] uppercase tracking-wider">
-                    {t("chatInputAndScrolling")}
-                  </h3>
-
-                  <div className="space-y-2">
-                    <label className="flex items-center justify-between px-3 py-2.5 rounded-xl bg-[var(--bg-primary,#131418)]/60 border border-[var(--border-subtle,#1e2029)] cursor-pointer">
-                      <span className="font-medium text-sm sm:text-xs text-[var(--text-primary,#e6e9f0)]">{t("enterKeySends")}</span>
-                      <input
-                        type="checkbox"
-                        checked={formData.enterToSend}
-                        onChange={(e) => handleAutoSave({ ...formData, enterToSend: e.target.checked })}
-                        className="w-4 h-4 rounded accent-[var(--accent-color,#818cf8)] cursor-pointer"
-                      />
-                    </label>
-
-                    <label className="flex items-center justify-between px-3 py-2.5 rounded-xl bg-[var(--bg-primary,#131418)]/60 border border-[var(--border-subtle,#1e2029)] cursor-pointer">
-                      <span className="font-medium text-sm sm:text-xs text-[var(--text-primary,#e6e9f0)]">{t("autoScrollTitle")}</span>
-                      <input
-                        type="checkbox"
-                        checked={formData.autoScroll}
-                        onChange={(e) => handleAutoSave({ ...formData, autoScroll: e.target.checked })}
-                        className="w-4 h-4 rounded accent-[var(--accent-color,#818cf8)] cursor-pointer"
-                      />
-                    </label>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* TAB 2: APPEARANCE & THEMES */}
-            {activeTab === "appearance" && (
-              <div className="space-y-6 animate-fadeIn">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div>
-                    <h2 className="text-sm font-bold text-[var(--text-primary,#e6e9f0)]">
-                      {lang === "fa" ? "پوسته‌ها و سفارشی‌سازی ظاهر" : "Themes & Appearance"}
+                <div className="space-y-8 animate-fadeIn">
+                  <header className="space-y-1 pb-4 border-b border-[var(--border-subtle-token)]">
+                    <h2 className="font-serif-display text-[26px] font-medium text-[var(--text)] tracking-[-0.015em]">
+                      {t("generalHeading")}
                     </h2>
-                    <p className="text-xs text-[var(--text-secondary,#9ba3b2)]">
+                    <p className="text-[14px] text-[var(--text-3)]">
                       {lang === "fa"
-                        ? "انتخاب پوسته و سفارشی‌سازی شیشه‌ای با اعمال زنده"
-                        : "Select theme and customize live glass transparency and colors"}
+                        ? "زبان، جهت نمایش و رفتار ورودی گفتگو."
+                        : "Language, text direction, and chat input preferences."}
                     </p>
-                  </div>
+                  </header>
 
-                  {/* Save Theme Action Button */}
-                  <button
-                    type="button"
-                    onClick={handleSaveActiveGlassTheme}
-                    className="px-4 py-2 rounded-xl bg-[var(--accent-color,#818cf8)] text-[var(--accent-text,#09090b)] font-bold text-xs flex items-center gap-2 shadow-md hover:brightness-110 active:scale-98 transition-all cursor-pointer self-start sm:self-auto"
-                  >
-                    <Save className="w-4 h-4 stroke-[2.2]" />
-                    <span>{lang === "fa" ? "ذخیره پوسته" : "Save Theme"}</span>
-                  </button>
-                </div>
-
-                {/* 6.1 Two Independent Glass Themes */}
-                <div className="space-y-3">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--accent-color,#818cf8)] flex items-center gap-1.5">
-                    <Sparkles className="w-3.5 h-3.5" />
-                    <span>{lang === "fa" ? "پوسته‌های شیشه‌ای (Glass Themes)" : "Glass Themes"}</span>
-                  </h3>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {/* Glass Dark Card */}
-                    <div
-                      onClick={() => handleSelectTheme("glass-dark")}
-                      className={`p-4 rounded-2xl border text-left rtl:text-right transition-all flex flex-col justify-between gap-3 cursor-pointer ${
-                        formData.theme === "glass-dark"
-                          ? "border-[var(--accent-color,#818cf8)] bg-[var(--bg-secondary,#191a21)] shadow-md ring-2 ring-[var(--accent-color,#818cf8)]/30"
-                          : "border-[var(--border-color,#282a36)] bg-[var(--bg-surface,#1f212a)] hover:border-[var(--text-muted,#6b7280)]"
-                      }`}
-                    >
-                      <div className="flex items-center justify-between w-full">
-                        <div className="flex items-center gap-2.5">
-                          <Moon className="w-4.5 h-4.5 text-[var(--accent-color,#818cf8)]" />
-                          <span className="font-bold text-xs text-[var(--text-primary,#e6e9f0)]">
-                            Glass Dark
-                          </span>
-                        </div>
-                        {formData.theme === "glass-dark" && (
-                          <div className="w-4 h-4 rounded-full bg-[var(--accent-color,#818cf8)] text-[var(--accent-text,#09090b)] flex items-center justify-center">
-                            <Check className="w-2.5 h-2.5 stroke-[3]" />
-                          </div>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-1.5 p-1 rounded-xl bg-black/40 border border-white/10 w-fit">
-                        <div className="w-4 h-4 rounded-md border border-white/20" style={{ backgroundColor: glassDarkConfig.backgroundColor }} />
-                        <div className="w-4 h-4 rounded-md border border-white/20" style={{ backgroundColor: glassDarkConfig.primaryColor }} />
-                        <div className="w-4 h-4 rounded-md border border-white/20" style={{ backgroundColor: glassDarkConfig.composerHoverBorderColor }} />
-                      </div>
-                    </div>
-
-                    {/* Glass Light Card */}
-                    <div
-                      onClick={() => handleSelectTheme("glass-light")}
-                      className={`p-4 rounded-2xl border text-left rtl:text-right transition-all flex flex-col justify-between gap-3 cursor-pointer ${
-                        formData.theme === "glass-light"
-                          ? "border-[var(--accent-color,#818cf8)] bg-[var(--bg-secondary,#191a21)] shadow-md ring-2 ring-[var(--accent-color,#818cf8)]/30"
-                          : "border-[var(--border-color,#282a36)] bg-[var(--bg-surface,#1f212a)] hover:border-[var(--text-muted,#6b7280)]"
-                      }`}
-                    >
-                      <div className="flex items-center justify-between w-full">
-                        <div className="flex items-center gap-2.5">
-                          <Sun className="w-4.5 h-4.5 text-amber-500" />
-                          <span className="font-bold text-xs text-[var(--text-primary,#e6e9f0)]">
-                            Glass Light
-                          </span>
-                        </div>
-                        {formData.theme === "glass-light" && (
-                          <div className="w-4 h-4 rounded-full bg-[var(--accent-color,#818cf8)] text-[var(--accent-text,#09090b)] flex items-center justify-center">
-                            <Check className="w-2.5 h-2.5 stroke-[3]" />
-                          </div>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-1.5 p-1 rounded-xl bg-white/40 border border-black/10 w-fit">
-                        <div className="w-4 h-4 rounded-md border border-black/20" style={{ backgroundColor: glassLightConfig.backgroundColor }} />
-                        <div className="w-4 h-4 rounded-md border border-black/20" style={{ backgroundColor: glassLightConfig.primaryColor }} />
-                        <div className="w-4 h-4 rounded-md border border-black/20" style={{ backgroundColor: glassLightConfig.composerHoverBorderColor }} />
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* 6.2 Simple Theme Customization Controls */}
-                <div className="p-4 sm:p-5 rounded-2xl bg-[var(--bg-surface,#1f212a)] border border-[var(--border-color,#282a36)] space-y-4 shadow-sm">
-                  <div className="flex items-center justify-between border-b border-[var(--border-subtle,#1e2029)] pb-3">
-                    <div className="flex items-center gap-2">
-                      <Sliders className="w-4 h-4 text-[var(--accent-color,#818cf8)]" />
-                      <h3 className="font-bold text-xs text-[var(--text-primary,#e6e9f0)] uppercase tracking-wider">
-                        {lang === "fa"
-                          ? `سفارشی‌سازی ${activeGlassId === "glass-dark" ? "Glass Dark" : "Glass Light"}`
-                          : `Customize ${activeGlassId === "glass-dark" ? "Glass Dark" : "Glass Light"}`}
-                      </h3>
-                    </div>
-                    <span className="text-[11px] font-mono text-[var(--text-muted,#6b7280)]">
-                      {lang === "fa" ? "اعمال فوری تغییرات در کل برنامه" : "Immediate live updates"}
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                    {/* A. Primary / Accent Color */}
-                    <div className="space-y-1.5">
-                      <label className="text-[11px] font-semibold text-[var(--text-primary,#e6e9f0)]">
-                        {lang === "fa" ? "رنگ اصلی / تأکیدی" : "Primary / Accent Color"}
-                      </label>
-                      <div className="flex items-center gap-2 p-1.5 rounded-xl bg-[var(--bg-primary,#131418)] border border-[var(--border-color,#282a36)]">
-                        <input
-                          type="color"
-                          value={activeGlassConfig.primaryColor}
-                          onChange={(e) => handleUpdateActiveGlass({ primaryColor: e.target.value })}
-                          className="w-7 h-7 rounded-lg border-0 cursor-pointer p-0 bg-transparent shrink-0"
-                        />
-                        <input
-                          type="text"
-                          value={activeGlassConfig.primaryColor}
-                          onChange={(e) => handleUpdateActiveGlass({ primaryColor: e.target.value })}
-                          className="w-full bg-transparent font-mono text-xs text-[var(--text-primary,#e6e9f0)] focus:outline-none"
-                        />
-                      </div>
-                    </div>
-
-                    {/* B. Background Color */}
-                    <div className="space-y-1.5">
-                      <label className="text-[11px] font-semibold text-[var(--text-primary,#e6e9f0)]">
-                        {lang === "fa" ? "رنگ پس‌زمینه" : "Background Color"}
-                      </label>
-                      <div className="flex items-center gap-2 p-1.5 rounded-xl bg-[var(--bg-primary,#131418)] border border-[var(--border-color,#282a36)]">
-                        <input
-                          type="color"
-                          value={activeGlassConfig.backgroundColor}
-                          onChange={(e) => handleUpdateActiveGlass({ backgroundColor: e.target.value })}
-                          className="w-7 h-7 rounded-lg border-0 cursor-pointer p-0 bg-transparent shrink-0"
-                        />
-                        <input
-                          type="text"
-                          value={activeGlassConfig.backgroundColor}
-                          onChange={(e) => handleUpdateActiveGlass({ backgroundColor: e.target.value })}
-                          className="w-full bg-transparent font-mono text-xs text-[var(--text-primary,#e6e9f0)] focus:outline-none"
-                        />
-                      </div>
-                    </div>
-
-                    {/* C. Composer Hover-Border Color */}
-                    <div className="space-y-1.5">
-                      <label className="text-[11px] font-semibold text-[var(--text-primary,#e6e9f0)]">
-                        {lang === "fa" ? "رنگ حاشیه شناور ورودی چت" : "Composer Hover-Border"}
-                      </label>
-                      <div className="flex items-center gap-2 p-1.5 rounded-xl bg-[var(--bg-primary,#131418)] border border-[var(--border-color,#282a36)]">
-                        <input
-                          type="color"
-                          value={activeGlassConfig.composerHoverBorderColor}
-                          onChange={(e) => handleUpdateActiveGlass({ composerHoverBorderColor: e.target.value })}
-                          className="w-7 h-7 rounded-lg border-0 cursor-pointer p-0 bg-transparent shrink-0"
-                        />
-                        <input
-                          type="text"
-                          value={activeGlassConfig.composerHoverBorderColor}
-                          onChange={(e) => handleUpdateActiveGlass({ composerHoverBorderColor: e.target.value })}
-                          className="w-full bg-transparent font-mono text-xs text-[var(--text-primary,#e6e9f0)] focus:outline-none"
-                        />
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* D. Glass / Transparency Level Slider */}
-                  <div className="space-y-1.5 pt-2 border-t border-[var(--border-subtle,#1e2029)]">
-                    <div className="flex items-center justify-between text-[11.5px]">
-                      <span className="font-semibold text-[var(--text-primary,#e6e9f0)]">
-                        {lang === "fa" ? "سطح شفافیت شیشه‌ای (Glass Transparency)" : "Glass / Transparency Level"}
-                      </span>
-                      <span className="font-mono text-xs text-[var(--accent-color,#818cf8)] font-bold">
-                        {Math.round(activeGlassConfig.glassOpacity * 100)}%
-                      </span>
-                    </div>
-                    <input
-                      type="range"
-                      min="0.15"
-                      max="0.95"
-                      step="0.05"
-                      value={activeGlassConfig.glassOpacity}
-                      onChange={(e) => handleUpdateActiveGlass({ glassOpacity: parseFloat(e.target.value) })}
-                      className="w-full accent-[var(--accent-color,#818cf8)] cursor-pointer"
-                    />
-                    <div className="flex justify-between text-[10px] text-[var(--text-muted,#6b7280)] font-mono">
-                      <span>{lang === "fa" ? "شفاف‌تر (حداقل ۱۵٪)" : "More Transparent (15%)"}</span>
-                      <span>{lang === "fa" ? "مات‌تر (حداکثر ۹۵٪)" : "More Opaque (95%)"}</span>
-                    </div>
-                  </div>
-
-                  {/* E. Chat Background Image */}
-                  <div className="space-y-2 pt-2 border-t border-[var(--border-subtle,#1e2029)]">
-                    <label className="text-[11.5px] font-semibold text-[var(--text-primary,#e6e9f0)] flex items-center gap-1.5">
-                      <ImageIcon className="w-3.5 h-3.5 text-[var(--accent-color,#818cf8)]" />
-                      <span>{lang === "fa" ? "تصویر پس‌زمینه چت" : "Chat Background Image"}</span>
-                    </label>
-
-                    <div className="flex items-center gap-3">
-                      <input
-                        ref={bgImageInputRef}
-                        type="file"
-                        accept="image/*"
-                        onChange={handleBackgroundImageSelect}
-                        className="hidden"
-                      />
-
-                      <button
-                        type="button"
-                        onClick={() => bgImageInputRef.current?.click()}
-                        className="px-3.5 py-1.5 rounded-xl bg-[var(--btn-bg,#1c1e27)] hover:bg-[var(--btn-hover,#262834)] border border-[var(--border-color,#282a36)] text-xs font-semibold text-[var(--text-primary,#e6e9f0)] transition-colors flex items-center gap-1.5 cursor-pointer shadow-xs"
-                      >
-                        <Upload className="w-3.5 h-3.5" />
-                        <span>
-                          {activeGlassConfig.chatBackgroundImage
-                            ? lang === "fa" ? "تغییر تصویر پس‌زمینه" : "Replace Background Image"
-                            : lang === "fa" ? "انتخاب تصویر محلی" : "Choose Local Image"}
-                        </span>
-                      </button>
-
-                      {activeGlassConfig.chatBackgroundImage && (
-                        <>
-                          <div className="w-10 h-10 rounded-lg overflow-hidden border border-[var(--border-color,#282a36)] shadow-xs shrink-0">
-                            <img
-                              src={activeGlassConfig.chatBackgroundImage}
-                              alt="Background Preview"
-                              className="w-full h-full object-cover"
-                            />
-                          </div>
+                  <section>
+                    <SettingRow
+                      label={t("languageAndDirection")}
+                      description={
+                        lang === "fa"
+                          ? "تغییر زبان رابط کاربری و جهت چیدمان."
+                          : "Choose interface language and layout direction."
+                      }
+                      control={
+                        <div className="inline-flex rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] p-0.5">
                           <button
                             type="button"
-                            onClick={() => handleUpdateActiveGlass({ chatBackgroundImage: undefined })}
-                            className="px-2.5 py-1.5 rounded-xl bg-rose-950/40 hover:bg-rose-950/80 border border-rose-800 text-rose-300 text-xs font-medium transition-colors cursor-pointer flex items-center gap-1"
+                            onClick={() => handleAutoSave({ ...formData, language: "en" })}
+                            className={`px-3 py-1.5 rounded-[6px] text-[13px] transition-colors cursor-pointer ${
+                              formData.language === "en"
+                                ? "bg-[var(--surface-raised)] text-[var(--text)] font-medium border border-[var(--border)]"
+                                : "text-[var(--text-3)] hover:text-[var(--text)] border border-transparent"
+                            }`}
                           >
-                            <Trash2 className="w-3 h-3" />
-                            <span>{lang === "fa" ? "حذف پس‌زمینه" : "Remove"}</span>
+                            {t("languageEnglish")}
                           </button>
-                        </>
-                      )}
-                    </div>
-                  </div>
+                          <button
+                            type="button"
+                            onClick={() => handleAutoSave({ ...formData, language: "fa" })}
+                            className={`px-3 py-1.5 rounded-[6px] text-[13px] font-vazir transition-colors cursor-pointer ${
+                              formData.language === "fa"
+                                ? "bg-[var(--surface-raised)] text-[var(--text)] font-medium border border-[var(--border)]"
+                                : "text-[var(--text-3)] hover:text-[var(--text)] border border-transparent"
+                            }`}
+                          >
+                            {t("languagePersian")}
+                          </button>
+                        </div>
+                      }
+                    />
+
+                    <SettingRow
+                      label={t("enterKeySends")}
+                      description={
+                        lang === "fa"
+                          ? "با زدن Enter پیام ارسال شود؛ برای خط جدید از Shift+Enter استفاده کنید."
+                          : "Press Enter to send messages. Use Shift+Enter for a new line."
+                      }
+                      control={
+                        <ToggleSwitch
+                          checked={formData.enterToSend}
+                          onChange={(checked) => handleAutoSave({ ...formData, enterToSend: checked })}
+                          label={t("enterKeySends")}
+                        />
+                      }
+                    />
+
+                    <SettingRow
+                      label={t("autoScrollTitle")}
+                      description={
+                        lang === "fa"
+                          ? "هنگام تولید پاسخ، صفحه به‌صورت خودکار به پایین اسکرول شود."
+                          : "Automatically follow new tokens as responses stream in."
+                      }
+                      control={
+                        <ToggleSwitch
+                          checked={formData.autoScroll}
+                          onChange={(checked) => handleAutoSave({ ...formData, autoScroll: checked })}
+                          label={t("autoScrollTitle")}
+                        />
+                      }
+                      noBorder
+                    />
+                  </section>
                 </div>
+              )}
 
-                {/* Standard Built-in Themes (Dark, Light, Soft Slate) */}
-                <div className="space-y-3 pt-3 border-t border-[var(--border-subtle,#1e2029)]">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted,#6b7280)]">
-                    {lang === "fa" ? "پوسته‌های کلاسیک" : "Classic Built-in Themes"}
-                  </h3>
+              {/* TAB 2: APPEARANCE */}
+              {activeTab === "appearance" && (
+                <AppearanceTab
+                  currentThemeId={formData.theme || "dark"}
+                  onSelectTheme={handleSelectTheme}
+                  language={lang}
+                  backgroundImageUrl={backgroundImageUrl}
+                  backgroundSettings={backgroundSettings}
+                  onChangeBackgroundSettings={onChangeBackgroundSettings}
+                  onUploadBackgroundImage={onUploadBackgroundImage}
+                  onRemoveBackgroundImage={onRemoveBackgroundImage}
+                />
+              )}
 
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    {["dark", "light", "soft-gray"].map((thId) => {
-                      const th = BUILTIN_THEMES[thId];
-                      if (!th) return null;
-                      const isSelected = formData.theme === th.id;
-                      return (
-                        <div
-                          key={th.id}
-                          onClick={() => handleSelectTheme(th.id)}
-                          className={`p-3.5 rounded-2xl border text-left rtl:text-right transition-all flex flex-col justify-between gap-2.5 cursor-pointer ${
-                            isSelected
-                              ? "border-[var(--accent-color,#818cf8)] bg-[var(--bg-secondary,#191a21)] shadow-xs ring-1 ring-[var(--accent-color,#818cf8)]/30"
-                              : "border-[var(--border-color,#282a36)] bg-[var(--bg-surface,#1f212a)] hover:border-[var(--text-muted,#6b7280)]"
-                          }`}
-                        >
-                          <div className="flex items-center justify-between w-full">
-                            <div className="flex items-center gap-2">
-                              {th.isDark ? (
-                                <Moon className="w-3.5 h-3.5 text-[var(--text-secondary,#9ba3b2)]" />
-                              ) : (
-                                <Sun className="w-3.5 h-3.5 text-amber-500" />
-                              )}
-                              <span className="font-semibold text-xs text-[var(--text-primary,#e6e9f0)]">
-                                {th.name}
-                              </span>
-                            </div>
-                            {isSelected && (
-                              <div className="w-3.5 h-3.5 rounded-full bg-[var(--accent-color,#818cf8)] text-[var(--accent-text,#09090b)] flex items-center justify-center">
-                                <Check className="w-2 h-2 stroke-[3]" />
-                              </div>
-                            )}
+              {/* TAB 3: CHAT & PROMPTS */}
+              {activeTab === "chat" && (
+                <div className="space-y-8 animate-fadeIn">
+                  <header className="space-y-1 pb-4 border-b border-[var(--border-subtle-token)]">
+                    <h2 className="font-serif-display text-[26px] font-medium text-[var(--text)] tracking-[-0.015em]">
+                      {t("chatParametersHeading")}
+                    </h2>
+                    <p className="text-[14px] text-[var(--text-3)]">
+                      {lang === "fa"
+                        ? "دستورالعمل‌های پیش‌فرض و پارامترهای تولید متن."
+                        : "Default system instructions and sampling parameters."}
+                    </p>
+                  </header>
+
+                  <section>
+                    <SettingRow
+                      label={t("enableGlobalSystemPrompt")}
+                      description={
+                        lang === "fa"
+                          ? "به‌طور پیش‌فرض به ابتدای تمام گفتگوها اضافه می‌شود."
+                          : "Applied to new conversations unless overridden per model."
+                      }
+                      control={
+                        <ToggleSwitch
+                          checked={formData.enableGlobalSystemPrompt}
+                          onChange={(checked) =>
+                            handleAutoSave({ ...formData, enableGlobalSystemPrompt: checked })
+                          }
+                          label={t("enableGlobalSystemPrompt")}
+                        />
+                      }
+                    />
+
+                    {formData.enableGlobalSystemPrompt && (
+                      <div className="py-4 border-b border-[var(--border-subtle-token)]">
+                        <textarea
+                          dir="auto"
+                          value={formData.globalSystemPrompt}
+                          onChange={(e) => setFormData({ ...formData, globalSystemPrompt: e.target.value })}
+                          onBlur={() => handleAutoSave(formData)}
+                          placeholder={t("systemPromptPlaceholder")}
+                          rows={4}
+                          className="w-full rounded-[var(--radius-card)] bg-[var(--surface)] border border-[var(--border)] px-3.5 py-2.5 text-[14px] text-[var(--text)] placeholder-[var(--text-3)] focus:outline-none focus:border-[var(--focus-border)] leading-relaxed"
+                        />
+                      </div>
+                    )}
+
+                    <SettingRow
+                      label={t("temperature")}
+                      description={lang === "fa" ? "کنترل خلاقیت در برابر دقت پاسخ‌ها." : "Lower values are more focused; higher values are more varied."}
+                      control={
+                        <div className="flex items-center gap-3">
+                          <input
+                            type="range"
+                            min="0"
+                            max="2"
+                            step="0.05"
+                            value={formData.temperature}
+                            onChange={(e) =>
+                              handleAutoSave({ ...formData, temperature: parseFloat(e.target.value) })
+                            }
+                            className="w-32 sm:w-40 accent-[var(--accent)] cursor-pointer"
+                          />
+                          <span className="font-mono text-[13px] text-[var(--text-2)] tabular-nums w-9 text-end">
+                            {formData.temperature.toFixed(2)}
+                          </span>
+                        </div>
+                      }
+                    />
+
+                    <SettingRow
+                      label={t("topP")}
+                      description={lang === "fa" ? "محدودسازی نمونه‌برداری به توکن‌های محتمل‌تر." : "Nucleus sampling cutoff threshold."}
+                      control={
+                        <div className="flex items-center gap-3">
+                          <input
+                            type="range"
+                            min="0.1"
+                            max="1.0"
+                            step="0.05"
+                            value={formData.topP}
+                            onChange={(e) =>
+                              handleAutoSave({ ...formData, topP: parseFloat(e.target.value) })
+                            }
+                            className="w-32 sm:w-40 accent-[var(--accent)] cursor-pointer"
+                          />
+                          <span className="font-mono text-[13px] text-[var(--text-2)] tabular-nums w-9 text-end">
+                            {formData.topP.toFixed(2)}
+                          </span>
+                        </div>
+                      }
+                    />
+
+                    <SettingRow
+                      label={t("numCtx")}
+                      description={lang === "fa" ? "حداکثر تعداد توکن در پنجره حافظه گفتگو." : "Default context window allocated for local models."}
+                      control={
+                        <div className="inline-flex rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] p-0.5">
+                          {[2048, 4096, 8192, 16384].map((size) => (
+                            <button
+                              key={size}
+                              type="button"
+                              onClick={() => handleAutoSave({ ...formData, numCtx: size })}
+                              className={`px-2.5 py-1 rounded-[6px] font-mono text-[12px] tabular-nums transition-colors cursor-pointer ${
+                                formData.numCtx === size
+                                  ? "bg-[var(--surface-raised)] text-[var(--text)] font-medium border border-[var(--border)]"
+                                  : "text-[var(--text-3)] hover:text-[var(--text)] border border-transparent"
+                              }`}
+                            >
+                              {size / 1024}K
+                            </button>
+                          ))}
+                        </div>
+                      }
+                      noBorder
+                    />
+                  </section>
+
+                  {/* Collapsed Advanced Prompt Instructions */}
+                  <section className="border-t border-[var(--border-subtle-token)] pt-5">
+                    <button
+                      type="button"
+                      onClick={() => setShowChatAdvanced((v) => !v)}
+                      className="flex items-center justify-between w-full py-1 text-[14px] font-medium text-[var(--text-2)] hover:text-[var(--text)] transition-colors cursor-pointer"
+                    >
+                      <span>{lang === "fa" ? "تنظیمات پیشرفته تولید تصویر" : "Advanced image prompt instructions"}</span>
+                      <ChevronDown
+                        className={`w-4 h-4 transition-transform duration-150 ${showChatAdvanced ? "rotate-180" : ""}`}
+                        strokeWidth={1.6}
+                      />
+                    </button>
+
+                    {showChatAdvanced && (
+                      <div className="mt-4 space-y-3 animate-fadeIn">
+                        <div className="flex items-center justify-between gap-4">
+                          <span className="text-[13px] font-medium text-[var(--text)]">
+                            {t("imagePromptInstructionsHeading")}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleAutoSave({
+                                ...formData,
+                                imagePromptInstructions: DEFAULT_IMAGE_PROMPT_INSTRUCTIONS,
+                              })
+                            }
+                            className="text-[12.5px] text-[var(--accent)] hover:underline cursor-pointer"
+                          >
+                            {lang === "fa" ? "بازنشانی پیش‌فرض" : "Reset default"}
+                          </button>
+                        </div>
+                        <textarea
+                          dir="auto"
+                          value={formData.imagePromptInstructions ?? DEFAULT_IMAGE_PROMPT_INSTRUCTIONS}
+                          onChange={(e) =>
+                            setFormData({ ...formData, imagePromptInstructions: e.target.value })
+                          }
+                          onBlur={() => handleAutoSave(formData)}
+                          rows={8}
+                          className="w-full rounded-[var(--radius-card)] bg-[var(--surface)] border border-[var(--border)] p-3.5 text-[12.5px] font-mono text-[var(--text)] focus:outline-none focus:border-[var(--focus-border)] leading-relaxed"
+                          placeholder="Instructions for converting requests into ComfyUI prompts..."
+                        />
+                        <p className="text-[12px] text-[var(--text-3)] leading-relaxed">
+                          {lang === "fa"
+                            ? "این دستورالعمل‌ها فقط برای تولید تصویر گفتگو-محور اعمال می‌شوند."
+                            : "Applies only to chat-assisted image generation. Direct generation from (+) bypasses the LLM."}
+                        </p>
+                      </div>
+                    )}
+                  </section>
+                </div>
+              )}
+
+              {/* TAB 4: MODEL MANAGEMENT */}
+              {activeTab === "models" && (
+                <ModelManagementTab
+                  settings={formData}
+                  models={unifiedModels}
+                  providers={providers}
+                  selectedModel={selectedModel}
+                  onSelectModel={onSelectModel}
+                  onRefreshModels={onRefreshConnection}
+                  onOpenModelDetails={onOpenModelDetails}
+                  onOpenModelProfile={onOpenModelProfile}
+                  isLoadingModels={isLoadingModels}
+                />
+              )}
+
+              {/* TAB 5: PROVIDER MANAGEMENT */}
+              {activeTab === "providers" && (
+                <ProviderManagementTab
+                  settings={formData}
+                  providers={providers}
+                  onProvidersChange={onProvidersChange}
+                  onRefreshModels={onRefreshConnection}
+                />
+              )}
+
+              {/* TAB 6: ADVANCED & DATA */}
+              {activeTab === "advanced" && (
+                <div className="space-y-8 animate-fadeIn">
+                  <header className="space-y-1 pb-4 border-b border-[var(--border-subtle-token)]">
+                    <h2 className="font-serif-display text-[26px] font-medium text-[var(--text)] tracking-[-0.015em]">
+                      {t("advancedHeading")}
+                    </h2>
+                    <p className="text-[14px] text-[var(--text-3)]">
+                      {lang === "fa"
+                        ? "مدیریت داده‌های محلی و بازنشانی برنامه."
+                        : "Local storage management and destructive actions."}
+                    </p>
+                  </header>
+
+                  <section className="space-y-4">
+                    <h3 className="text-[13px] font-medium text-[var(--danger)]">
+                      {lang === "fa" ? "منطقه خطر" : "Danger zone"}
+                    </h3>
+
+                    <div className="rounded-[var(--radius-card)] border border-[var(--danger)]/35 bg-[var(--danger-soft)] p-4 sm:p-5 space-y-4">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div className="space-y-0.5">
+                          <div className="text-[14px] font-medium text-[var(--text)]">
+                            {t("clientLocalStorage")}
                           </div>
-                          <div className="flex items-center gap-1 p-1 rounded-lg bg-[var(--bg-primary,#131418)] border border-[var(--border-subtle,#1e2029)] w-fit">
-                            <div className="w-3.5 h-3.5 rounded-md border border-black/10" style={{ backgroundColor: th.colors.bgPrimary }} />
-                            <div className="w-3.5 h-3.5 rounded-md border border-black/10" style={{ backgroundColor: th.colors.bgSurface }} />
-                            <div className="w-3.5 h-3.5 rounded-md border border-black/10" style={{ backgroundColor: th.colors.accentColor }} />
+                          <p className="text-[13px] text-[var(--text-2)]">
+                            {t("confirmClearAllDesc")}
+                          </p>
+                        </div>
+
+                        {!showClearConfirm && (
+                          <button
+                            type="button"
+                            onClick={() => setShowClearConfirm(true)}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[var(--radius-control)] border border-[var(--danger)]/50 text-[var(--danger)] hover:bg-[var(--danger)] hover:text-[var(--danger-ink)] text-[13px] font-medium transition-colors cursor-pointer shrink-0 self-start sm:self-auto"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" strokeWidth={1.6} />
+                            <span>{t("clearAllData")}</span>
+                          </button>
+                        )}
+                      </div>
+
+                      {showClearConfirm && (
+                        <div className="pt-4 border-t border-[var(--danger)]/25 flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-fadeIn">
+                          <span className="text-[13px] font-medium text-[var(--danger)]">
+                            {t("confirmClearAllTitle")}
+                          </span>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => setShowClearConfirm(false)}
+                              className="px-3 py-1.5 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] text-[13px] text-[var(--text-2)] hover:text-[var(--text)] cursor-pointer"
+                            >
+                              {t("cancel")}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onClearAllData();
+                                setShowClearConfirm(false);
+                                onBack();
+                              }}
+                              className="px-3.5 py-1.5 rounded-[var(--radius-control)] bg-[var(--danger)] text-[var(--danger-ink)] text-[13px] font-medium hover:brightness-105 cursor-pointer"
+                            >
+                              {t("yesWipeEverything")}
+                            </button>
                           </div>
                         </div>
-                      );
-                    })}
-                  </div>
+                      )}
+                    </div>
+                  </section>
                 </div>
-              </div>
-            )}
+              )}
 
-            {/* TAB 3: MODEL MANAGEMENT */}
-            {activeTab === "models" && (
-              <ModelManagementTab
-                settings={formData}
-                models={unifiedModels}
-                providers={providers}
-                selectedModel={selectedModel}
-                onSelectModel={onSelectModel}
-                onRefreshModels={onRefreshConnection}
-                onOpenModelDetails={onOpenModelDetails}
-                onOpenModelProfile={onOpenModelProfile}
-                isLoadingModels={isLoadingModels}
-              />
-            )}
+              {/* TAB 7: ABOUT */}
+              {activeTab === "about" && (
+                <div className="space-y-8 animate-fadeIn">
+                  <header className="space-y-1 pb-4 border-b border-[var(--border-subtle-token)]">
+                    <h2 className="font-serif-display text-[26px] font-medium text-[var(--text)] tracking-[-0.015em]">
+                      {t("aboutHeading")}
+                    </h2>
+                    <p className="text-[14px] text-[var(--text-3)]">
+                      {lang === "fa"
+                        ? "وضعیت اتصال و میانبرهای صفحه‌کلید."
+                        : "Application status, endpoint details, and keyboard shortcuts."}
+                    </p>
+                  </header>
 
-            {/* TAB 4: PROVIDER MANAGEMENT */}
-            {activeTab === "providers" && (
-              <ProviderManagementTab
-                settings={formData}
-                providers={providers}
-                onProvidersChange={onProvidersChange}
-                onRefreshModels={onRefreshConnection}
-              />
-            )}
-
-            {/* TAB 5: CHAT & PROMPTS */}
-            {activeTab === "chat" && (
-              <div className="space-y-4 animate-fadeIn">
-                <div>
-                  <h2 className="text-sm font-bold text-[var(--text-primary,#e6e9f0)]">{t("chatParametersHeading")}</h2>
-                </div>
-
-                {/* Global System Prompt */}
-                <div className="p-3.5 rounded-xl bg-[var(--bg-surface,#1f212a)] border border-[var(--border-color,#282a36)] space-y-3">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <h3 className="font-semibold text-xs text-[var(--text-primary,#e6e9f0)]">{t("enableGlobalSystemPrompt")}</h3>
-                    </div>
-                    <input
-                      type="checkbox"
-                      checked={formData.enableGlobalSystemPrompt}
-                      onChange={(e) =>
-                        handleAutoSave({ ...formData, enableGlobalSystemPrompt: e.target.checked })
-                      }
-                      className="w-4 h-4 rounded accent-[var(--accent-color,#818cf8)] cursor-pointer"
+                  <section>
+                    <SettingRow
+                      label={t("clientAppLabel")}
+                      control={<span className="text-[13.5px] font-medium text-[var(--text)]">Ollama Chat Desktop</span>}
                     />
-                  </div>
-
-                  {formData.enableGlobalSystemPrompt && (
-                    <textarea
-                      value={formData.globalSystemPrompt}
-                      onChange={(e) => setFormData({ ...formData, globalSystemPrompt: e.target.value })}
-                      onBlur={() => handleAutoSave(formData)}
-                      placeholder={t("systemPromptPlaceholder")}
-                      rows={4}
-                      className="w-full bg-[var(--input-bg,#16171e)] text-[var(--text-primary,#e6e9f0)] text-xs p-3 rounded-xl border border-[var(--input-border,#2a2d3c)] focus:outline-none focus:border-[var(--accent-color,#818cf8)] leading-relaxed font-mono"
+                    <SettingRow
+                      label={t("ollamaServerLabel")}
+                      control={<span dir="ltr" className="font-mono text-[13px] text-[var(--text-2)]">{formData.endpoint}</span>}
                     />
-                  )}
-                </div>
-
-                {/* Configurable Image-Intent Detection & Prompt Instructions */}
-                <div className="p-3.5 rounded-xl bg-[var(--bg-surface,#1f212a)] border border-[var(--border-color,#282a36)] space-y-3">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2.5">
-                      <ImageIcon className="w-4 h-4 text-[var(--accent-color,#818cf8)] shrink-0" />
-                      <div>
-                        <h3 className="font-semibold text-xs text-[var(--text-primary,#e6e9f0)]">
-                          {t("imagePromptInstructionsHeading")}
-                        </h3>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        handleAutoSave({
-                          ...formData,
-                          imagePromptInstructions: DEFAULT_IMAGE_PROMPT_INSTRUCTIONS,
-                        });
-                      }}
-                      className="text-[11px] text-[var(--accent-color,#818cf8)] hover:underline cursor-pointer shrink-0"
-                    >
-                      {settings.language === "fa" ? "بازنشانی پیش‌فرض" : "Reset Default"}
-                    </button>
-                  </div>
-
-                  <textarea
-                    value={formData.imagePromptInstructions ?? DEFAULT_IMAGE_PROMPT_INSTRUCTIONS}
-                    onChange={(e) => setFormData({ ...formData, imagePromptInstructions: e.target.value })}
-                    onBlur={() => handleAutoSave(formData)}
-                    rows={8}
-                    className="w-full bg-[var(--input-bg,#16171e)] text-[var(--text-primary,#e6e9f0)] text-xs p-3 rounded-xl border border-[var(--input-border,#2a2d3c)] focus:outline-none focus:border-[var(--accent-color,#818cf8)] leading-relaxed font-mono"
-                    placeholder="Instructions for converting Persian and English requests into ComfyUI prompts..."
-                  />
-
-                  <p className="text-[10.5px] text-[var(--text-muted,#777)] font-mono leading-relaxed">
-                    {settings.language === "fa"
-                      ? "نکته: این تنظیمات فقط برای تولید تصویر گفتگو-محور (Chat-Assisted) اعمال می‌شود. تولید مستقیم از منوی (+) از این دستورالعمل‌ها مستقل است و مدل متنی را دور می‌زند."
-                      : "Note: These instructions only apply to chat-assisted image generation. Direct generation triggered from the (+) menu bypasses the LLM and sends your exact prompt to ComfyUI."}
-                  </p>
-                </div>
-
-                {/* Global Default Generation Parameters */}
-                <div className="p-3.5 rounded-xl bg-[var(--bg-surface,#1f212a)] border border-[var(--border-color,#282a36)] space-y-3">
-                  <h3 className="text-xs font-semibold text-[var(--accent-color,#818cf8)] uppercase tracking-wider">
-                    {t("defaultSamplingParams")}
-                  </h3>
-
-                  {/* Temperature */}
-                  <div>
-                    <div className="flex justify-between text-xs mb-1.5">
-                      <span className="font-semibold text-[var(--text-primary,#e6e9f0)]">{t("temperature")}</span>
-                      <span className="font-mono text-[var(--accent-color,#818cf8)] font-bold">{formData.temperature}</span>
-                    </div>
-                    <input
-                      type="range"
-                      min="0"
-                      max="2"
-                      step="0.05"
-                      value={formData.temperature}
-                      onChange={(e) =>
-                        handleAutoSave({ ...formData, temperature: parseFloat(e.target.value) })
-                      }
-                      className="w-full accent-[var(--accent-color,#818cf8)] cursor-pointer"
-                    />
-                    <div className="flex justify-between text-[10px] text-[var(--text-muted,#6b7280)] mt-1">
-                      <span>{t("tempPrecise")}</span>
-                      <span>{t("tempBalanced")}</span>
-                      <span>{t("tempCreative")}</span>
-                    </div>
-                  </div>
-
-                  {/* Top P */}
-                  <div className="pt-2 border-t border-[var(--border-subtle,#1e2029)]">
-                    <div className="flex justify-between text-xs mb-1.5">
-                      <span className="font-semibold text-[var(--text-primary,#e6e9f0)]">{t("topP")}</span>
-                      <span className="font-mono text-[var(--accent-color,#818cf8)] font-bold">{formData.topP}</span>
-                    </div>
-                    <input
-                      type="range"
-                      min="0.1"
-                      max="1.0"
-                      step="0.05"
-                      value={formData.topP}
-                      onChange={(e) =>
-                        handleAutoSave({ ...formData, topP: parseFloat(e.target.value) })
-                      }
-                      className="w-full accent-[var(--accent-color,#818cf8)] cursor-pointer"
-                    />
-                  </div>
-
-                  {/* Context Window (num_ctx) */}
-                  <div className="pt-2 border-t border-[var(--border-subtle,#1e2029)]">
-                    <div className="flex justify-between text-xs mb-1.5">
-                      <span className="font-semibold text-[var(--text-primary,#e6e9f0)]">{t("numCtx")}</span>
-                      <span className="font-mono text-[var(--accent-color,#818cf8)] font-bold">{formData.numCtx} tokens</span>
-                    </div>
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                      {[2048, 4096, 8192, 16384].map((size) => (
-                        <button
-                          key={size}
-                          type="button"
-                          onClick={() => handleAutoSave({ ...formData, numCtx: size })}
-                          className={`py-2 rounded-xl font-mono text-xs font-semibold border transition-all cursor-pointer ${
-                            formData.numCtx === size
-                              ? "bg-[var(--accent-color,#818cf8)] text-white border-[var(--accent-color,#818cf8)]"
-                              : "bg-[var(--bg-primary,#131418)] text-[var(--text-secondary,#9ba3b2)] border-[var(--border-subtle,#1e2029)] hover:border-[var(--text-muted,#6b7280)]"
+                    <SettingRow
+                      label={t("connectionStatusLabel")}
+                      control={
+                        <span
+                          className={`text-[13px] font-medium ${
+                            connectionStatus.isConnected ? "text-[var(--success-token)]" : "text-[var(--danger)]"
                           }`}
                         >
-                          {size} tokens
-                        </button>
+                          {connectionStatus.isConnected ? t("onlineStatus") : t("offlineStatus")}
+                        </span>
+                      }
+                    />
+                    <SettingRow
+                      label={t("installedModelsLabel")}
+                      control={<span className="font-mono text-[13px] tabular-nums text-[var(--text-2)]">{models.length}</span>}
+                      noBorder
+                    />
+                  </section>
+
+                  <section className="space-y-2 pt-4 border-t border-[var(--border-subtle-token)]">
+                    <h3 className="text-[13px] font-medium text-[var(--text-3)] pb-2">
+                      {t("keyboardShortcuts")}
+                    </h3>
+                    <div className="divide-y divide-[var(--border-subtle-token)]">
+                      {[
+                        { label: t("newChat"), keys: "Ctrl+N" },
+                        { label: t("quickPaletteShortcut"), keys: "Ctrl+K" },
+                        { label: t("toggleSidebarShortcut"), keys: "Ctrl+Shift+S" },
+                      ].map((item) => (
+                        <div key={item.keys} className="flex items-center justify-between py-3">
+                          <span className="text-[14px] text-[var(--text-2)]">{item.label}</span>
+                          <kbd
+                            dir="ltr"
+                            className="px-2 py-0.5 rounded-[6px] bg-[var(--surface)] border border-[var(--border)] font-mono text-[12px] text-[var(--text-2)]"
+                          >
+                            {item.keys}
+                          </kbd>
+                        </div>
                       ))}
                     </div>
-                  </div>
+                  </section>
                 </div>
-              </div>
-            )}
-
-            {/* TAB 6: ADVANCED & STORAGE */}
-            {activeTab === "advanced" && (
-              <div className="space-y-4 animate-fadeIn">
-                <div>
-                  <h2 className="text-sm font-bold text-[var(--text-primary,#e6e9f0)]">{t("advancedHeading")}</h2>
-                </div>
-
-                <div className="p-3.5 rounded-xl bg-[var(--bg-surface,#1f212a)] border border-[var(--border-color,#282a36)] space-y-3">
-                  <h3 className="text-xs font-semibold text-[var(--accent-color,#818cf8)] uppercase tracking-wider">
-                    {t("localCacheHeading")}
-                  </h3>
-
-                  <div className="flex items-center justify-between p-3 rounded-xl bg-[var(--bg-primary,#131418)]/60 border border-[var(--border-subtle,#1e2029)]">
-                    <div className="flex items-center gap-3">
-                      <HardDrive className="w-4.5 h-4.5 text-[var(--text-muted,#6b7280)]" />
-                      <div>
-                        <span className="font-semibold text-xs text-[var(--text-primary,#e6e9f0)] block">
-                          {t("clientLocalStorage")}
-                        </span>
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => setShowClearConfirm(true)}
-                      className="px-3 py-1.5 rounded-xl bg-red-950/40 hover:bg-red-900/60 border border-red-800 text-red-300 text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      <span>{t("clearAllData")}</span>
-                    </button>
-                  </div>
-
-                  {showClearConfirm && (
-                    <div className="p-4 rounded-xl bg-red-950/50 border border-red-700/80 space-y-3 animate-fadeIn">
-                      <div className="flex items-center gap-2 text-red-300 font-bold text-xs">
-                        <AlertTriangle className="w-4 h-4 text-red-400" />
-                        <span>{t("confirmClearAllTitle")}</span>
-                      </div>
-                      <p className="text-red-200/80 text-[11px]">
-                        {t("confirmClearAllDesc")}
-                      </p>
-                      <div className="flex items-center gap-2 justify-end pt-1">
-                        <button
-                          type="button"
-                          onClick={() => setShowClearConfirm(false)}
-                          className="px-3 py-1.5 rounded-lg bg-[var(--btn-bg,#1c1e27)] text-xs text-[var(--text-secondary,#9ba3b2)] hover:text-white"
-                        >
-                          {t("cancel")}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onClearAllData();
-                            setShowClearConfirm(false);
-                            onBack();
-                          }}
-                          className="px-3.5 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-bold shadow-xs cursor-pointer"
-                        >
-                          {t("yesWipeEverything")}
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {/* TAB 7: ABOUT */}
-            {activeTab === "about" && (
-              <div className="space-y-4 animate-fadeIn">
-                <div>
-                  <h2 className="text-sm font-bold text-[var(--text-primary,#e6e9f0)]">{t("aboutHeading")}</h2>
-                </div>
-
-                <div className="p-3.5 rounded-xl bg-[var(--bg-surface,#1f212a)] border border-[var(--border-color,#282a36)] space-y-2.5 text-xs">
-                  <div className="flex justify-between py-1.5 border-b border-[var(--border-subtle,#1e2029)]">
-                    <span className="text-[var(--text-muted,#6b7280)]">{t("clientAppLabel")}:</span>
-                    <span className="text-[var(--text-primary,#e6e9f0)] font-bold">Ollama Desktop Web</span>
-                  </div>
-                  <div className="flex justify-between py-1.5 border-b border-[var(--border-subtle,#1e2029)]">
-                    <span className="text-[var(--text-muted,#6b7280)]">{t("ollamaServerLabel")}:</span>
-                    <span className="text-[var(--text-primary,#e6e9f0)] font-mono dir-ltr">{formData.endpoint}</span>
-                  </div>
-                  <div className="flex justify-between py-1.5 border-b border-[var(--border-subtle,#1e2029)]">
-                    <span className="text-[var(--text-muted,#6b7280)]">{t("connectionStatusLabel")}:</span>
-                    <span className={connectionStatus.isConnected ? "text-emerald-400 font-bold" : "text-red-400 font-bold"}>
-                      {connectionStatus.isConnected ? t("onlineStatus") : t("offlineStatus")}
-                    </span>
-                  </div>
-                  <div className="flex justify-between py-1.5">
-                    <span className="text-[var(--text-muted,#6b7280)]">{t("installedModelsLabel")}:</span>
-                    <span className="text-[var(--text-primary,#e6e9f0)]">{models.length}</span>
-                  </div>
-                </div>
-
-                {/* Keyboard Shortcuts Cheatsheet */}
-                <div className="p-3.5 rounded-xl bg-[var(--bg-surface,#1f212a)] border border-[var(--border-color,#282a36)] space-y-3">
-                  <h3 className="text-xs font-semibold text-[var(--accent-color,#818cf8)] uppercase tracking-wider flex items-center gap-1.5">
-                    <Keyboard className="w-4 h-4" /> {t("keyboardShortcuts")}
-                  </h3>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                    <div className="flex items-center justify-between p-2 rounded-lg bg-[var(--bg-primary,#131418)]/70">
-                      <span className="text-[var(--text-secondary,#9ba3b2)]">{t("newChat")}</span>
-                      <kbd className="px-2 py-0.5 rounded bg-[var(--btn-bg,#1c1e27)] border border-[var(--border-color,#282a36)] text-[var(--accent-color,#818cf8)] font-bold text-[10px] font-mono">
-                        Ctrl+N
-                      </kbd>
-                    </div>
-                    <div className="flex items-center justify-between p-2 rounded-lg bg-[var(--bg-primary,#131418)]/70">
-                      <span className="text-[var(--text-secondary,#9ba3b2)]">{t("quickPaletteShortcut")}</span>
-                      <kbd className="px-2 py-0.5 rounded bg-[var(--btn-bg,#1c1e27)] border border-[var(--border-color,#282a36)] text-[var(--accent-color,#818cf8)] font-bold text-[10px] font-mono">
-                        Ctrl+K
-                      </kbd>
-                    </div>
-                    <div className="flex items-center justify-between p-2 rounded-lg bg-[var(--bg-primary,#131418)]/70">
-                      <span className="text-[var(--text-secondary,#9ba3b2)]">{t("toggleSidebarShortcut")}</span>
-                      <kbd className="px-2 py-0.5 rounded bg-[var(--btn-bg,#1c1e27)] border border-[var(--border-color,#282a36)] text-[var(--accent-color,#818cf8)] font-bold text-[10px] font-mono">
-                        Ctrl+Shift+S
-                      </kbd>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
+              )}
             </div>
           )}
         </main>

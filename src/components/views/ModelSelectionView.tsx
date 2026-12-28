@@ -2,20 +2,16 @@ import React, { useState, useEffect } from "react";
 import {
   ArrowLeft,
   Search,
-  Cpu,
   Check,
   Info,
-  Brain,
-  Eye,
   RefreshCw,
-  HardDrive,
   Star,
-  ArrowUpDown,
   SlidersHorizontal,
   X,
   Play,
   Square,
   Loader2,
+  Cpu,
   Image as ImageIcon,
 } from "lucide-react";
 import { OllamaModel, AppSettings, ServiceState } from "../../types";
@@ -89,12 +85,9 @@ export const ModelSelectionView: React.FC<ModelSelectionViewProps> = ({
 
   const toggleFavorite = (e: React.MouseEvent, modelName: string) => {
     e.stopPropagation();
-    let updated: string[];
-    if (favoriteModels.includes(modelName)) {
-      updated = favoriteModels.filter((m) => m !== modelName);
-    } else {
-      updated = [...favoriteModels, modelName];
-    }
+    const updated = favoriteModels.includes(modelName)
+      ? favoriteModels.filter((m) => m !== modelName)
+      : [...favoriteModels, modelName];
     setFavoriteModels(updated);
     Storage.saveFavoriteModels(updated);
   };
@@ -114,9 +107,7 @@ export const ModelSelectionView: React.FC<ModelSelectionViewProps> = ({
     .sort((a, b) => {
       if (sortBy === "size") return b.size - a.size;
       if (sortBy === "family") {
-        const famA = a.details?.family || "";
-        const famB = b.details?.family || "";
-        return famA.localeCompare(famB);
+        return (a.details?.family || "").localeCompare(b.details?.family || "");
       }
       return a.name.localeCompare(b.name);
     });
@@ -146,530 +137,495 @@ export const ModelSelectionView: React.FC<ModelSelectionViewProps> = ({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [filteredModels, selectedIndex, onSelectModel, onBack]);
 
-  const getStatusColor = (state: ServiceState) => {
-    switch (state) {
-      case "Running":
-        return "bg-emerald-400";
-      case "Starting":
-        return "bg-amber-400 animate-pulse";
-      case "Error":
-        return "bg-red-500";
-      case "Stopped":
-      default:
-        return "bg-neutral-500";
-    }
+  const serviceStatusLabel = (state: ServiceState) => {
+    if (state === "Running") return t("serviceRunning");
+    if (state === "Starting") return t("serviceStarting");
+    if (state === "Error") return t("serviceError");
+    return t("serviceStopped");
   };
 
   return (
-    <div className="flex-1 flex flex-col h-full overflow-hidden bg-[var(--bg-primary,#131418)] animate-fadeIn">
-      {/* Top Header */}
-      <header className="h-14 bg-[var(--bg-header,#0d0d0d)]/90 backdrop-blur-md border-b border-[var(--border-color,#282a36)] px-4 sm:px-6 flex items-center justify-between z-10 shrink-0 select-none">
-        <div className="flex items-center gap-3">
+    <div className="flex-1 flex flex-col h-full overflow-hidden bg-[var(--canvas)] text-[var(--text)] font-sans-ui">
+      {/* Header */}
+      <header className="h-14 border-b border-[var(--border-subtle-token)] px-4 sm:px-6 flex items-center justify-between shrink-0 bg-[var(--canvas)]">
+        <div className="flex items-center gap-3 min-w-0">
           <button
+            type="button"
             onClick={onBack}
-            className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[var(--btn-bg,#1c1e27)] hover:bg-[var(--btn-hover,#262834)] border border-[var(--border-color,#282a36)] text-xs font-medium text-[var(--text-primary,#e6e9f0)] hover:text-white transition-all shadow-xs cursor-pointer group"
-            title="Return to previous view"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-[var(--radius-control)] text-[13px] font-medium text-[var(--text-2)] hover:text-[var(--text)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
           >
-            <ArrowLeft className="w-4 h-4 text-[var(--accent-color,#818cf8)] group-hover:-translate-x-0.5 transition-transform rtl:rotate-180" />
+            <ArrowLeft className="w-4 h-4 rtl:rotate-180" strokeWidth={1.6} />
             <span>{t("back")}</span>
           </button>
 
-          <div className="h-4 w-px bg-[var(--border-color,#282a36)]" />
+          <span className="h-4 w-px bg-[var(--border-subtle-token)]" />
 
-          {/* Model Type Selector Tabs */}
-          <div className="flex items-center gap-1 p-0.5 bg-[var(--bg-primary,#111)] border border-[var(--border-subtle,#20222c)] rounded-xl">
-            <button
-              onClick={() => {
-                setActiveTab("chat");
-                setSearchQuery("");
-              }}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-2 transition-colors cursor-pointer ${
-                activeTab === "chat"
-                  ? "bg-[var(--bg-surface,#232530)] text-[var(--text-primary,#eee)] shadow-xs"
-                  : "text-[var(--text-muted,#888)] hover:text-[var(--text-primary,#eee)]"
-              }`}
-            >
-              <Cpu className="w-3.5 h-3.5 text-[var(--accent-color,#818cf8)]" />
-              <span>{t("chatModels")} ({models.length})</span>
-            </button>
-            <button
-              onClick={() => {
-                setActiveTab("image");
-                setSearchQuery("");
-              }}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-2 transition-colors cursor-pointer ${
-                activeTab === "image"
-                  ? "bg-[var(--bg-surface,#232530)] text-[var(--text-primary,#eee)] shadow-xs"
-                  : "text-[var(--text-muted,#888)] hover:text-[var(--text-primary,#eee)]"
-              }`}
-            >
-              <ImageIcon className="w-3.5 h-3.5 text-[var(--accent-color,#818cf8)]" />
-              <span>{t("imageModels")} ({imageModels.length})</span>
-            </button>
-          </div>
+          <h1 className="font-serif-display text-[19px] font-medium text-[var(--text)] truncate">
+            {t("chatModels")}
+          </h1>
         </div>
 
         <button
+          type="button"
           onClick={activeTab === "chat" ? onRefreshModels : onRefreshImageModels}
           disabled={activeTab === "chat" ? isLoadingModels : isLoadingImageModels}
-          className="px-3 py-1.5 rounded-xl bg-[var(--btn-bg,#1c1e27)] hover:bg-[var(--btn-hover,#262834)] border border-[var(--border-color,#282a36)] text-[var(--text-secondary,#9ba3b2)] hover:text-[var(--text-primary,#e6e9f0)] transition-colors flex items-center gap-1.5 text-xs font-medium cursor-pointer"
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--surface-hover)] text-[13px] text-[var(--text-2)] hover:text-[var(--text)] transition-colors cursor-pointer disabled:opacity-50"
           title="Refresh models list"
         >
-          <RefreshCw className={`w-3.5 h-3.5 ${(activeTab === "chat" ? isLoadingModels : isLoadingImageModels) ? "animate-spin" : ""}`} />
+          <RefreshCw
+            className={`w-3.5 h-3.5 ${(activeTab === "chat" ? isLoadingModels : isLoadingImageModels) ? "animate-spin" : ""}`}
+            strokeWidth={1.6}
+          />
           <span className="hidden sm:inline">{t("refresh")}</span>
         </button>
       </header>
 
-      {/* Main Content Area */}
-      <div className="flex-1 overflow-y-auto p-4 sm:p-6 custom-scrollbar">
-        <div className="max-w-4xl mx-auto space-y-4">
+      {/* Main Content */}
+      <div className="flex-1 overflow-y-auto px-5 py-7 sm:px-10 sm:py-9 custom-scrollbar">
+        <div className="max-w-[760px] mx-auto space-y-6">
+          {/* Underline Tabs: Chat / Image */}
+          <div className="flex items-center gap-6 border-b border-[var(--border-subtle-token)]">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab("chat");
+                setSearchQuery("");
+              }}
+              className={`pb-2.5 -mb-px flex items-center gap-2 text-[14px] border-b transition-colors cursor-pointer ${
+                activeTab === "chat"
+                  ? "border-[var(--text)] text-[var(--text)] font-medium"
+                  : "border-transparent text-[var(--text-3)] hover:text-[var(--text)]"
+              }`}
+            >
+              <Cpu className="w-4 h-4" strokeWidth={1.6} />
+              <span>{t("chatModels")}</span>
+              <span className="font-mono text-[12px] text-[var(--text-3)] tabular-nums">{models.length}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab("image");
+                setSearchQuery("");
+              }}
+              className={`pb-2.5 -mb-px flex items-center gap-2 text-[14px] border-b transition-colors cursor-pointer ${
+                activeTab === "image"
+                  ? "border-[var(--text)] text-[var(--text)] font-medium"
+                  : "border-transparent text-[var(--text-3)] hover:text-[var(--text)]"
+              }`}
+            >
+              <ImageIcon className="w-4 h-4" strokeWidth={1.6} />
+              <span>{t("imageModels")}</span>
+              <span className="font-mono text-[12px] text-[var(--text-3)] tabular-nums">{imageModels.length}</span>
+            </button>
+          </div>
+
           {activeTab === "chat" ? (
-            <div className="space-y-4">
-              {/* Ollama Service Controls Bar (Compact & Visually Secondary) */}
-              <div className="px-4 py-3 rounded-2xl bg-[var(--bg-surface,#191b22)] border border-[var(--border-color,#282a36)] flex flex-wrap items-center justify-between gap-3 shadow-xs">
-                <div className="flex items-center gap-2.5">
-                  <span className={`w-2 h-2 rounded-full shrink-0 ${getStatusColor(ollamaServiceState)}`} />
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-semibold text-[var(--text-primary,#eee)]">{t("ollamaService")}:</span>
-                    <span className="text-xs font-mono font-medium text-[var(--text-secondary,#aaa)]">
-                      {ollamaServiceState === "Running" ? t("serviceRunning") : ollamaServiceState === "Starting" ? t("serviceStarting") : ollamaServiceState === "Error" ? t("serviceError") : t("serviceStopped")}
-                    </span>
-                  </div>
-                  <span className="text-neutral-600 hidden sm:inline">•</span>
-                  <span className="text-[11px] font-mono text-[var(--text-muted,#777)] hidden sm:inline dir-ltr">
+            <div className="space-y-5">
+              {/* Quiet Service Row */}
+              <div className="flex flex-wrap items-center justify-between gap-3 py-3 border-b border-[var(--border-subtle-token)]">
+                <div className="flex items-center gap-2 text-[13.5px]">
+                  <span className="font-medium text-[var(--text)]">{t("ollamaService")}</span>
+                  <span className="text-[var(--text-3)]">·</span>
+                  <span
+                    className={
+                      ollamaServiceState === "Running"
+                        ? "text-[var(--success-token)]"
+                        : ollamaServiceState === "Error"
+                        ? "text-[var(--danger)]"
+                        : "text-[var(--text-3)]"
+                    }
+                  >
+                    {serviceStatusLabel(ollamaServiceState)}
+                  </span>
+                  <span className="text-[var(--text-3)] hidden sm:inline">·</span>
+                  <span dir="ltr" className="font-mono text-[12px] text-[var(--text-3)] hidden sm:inline">
                     {settings.endpoint || "http://127.0.0.1:11434"}
                   </span>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div>
                   {ollamaServiceState === "Running" ? (
                     <button
+                      type="button"
                       onClick={onStopOllama}
-                      className="px-2.5 py-1 rounded-xl bg-red-950/40 hover:bg-red-900/60 border border-red-800/50 text-red-300 text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-[var(--radius-control)] border border-[var(--border)] text-[12.5px] text-[var(--text-2)] hover:text-[var(--danger)] hover:border-[var(--danger)]/40 transition-colors cursor-pointer"
                     >
-                      <Square className="w-3 h-3 fill-current" />
+                      <Square className="w-3 h-3" strokeWidth={1.6} />
                       <span>{t("stopService")}</span>
                     </button>
                   ) : ollamaServiceState === "Starting" || isStartingOllama ? (
-                    <span className="px-2.5 py-1 rounded-xl bg-amber-950/40 border border-amber-800/50 text-amber-300 text-xs font-medium flex items-center gap-1.5">
-                      <Loader2 className="w-3 h-3 animate-spin" />
+                    <span className="inline-flex items-center gap-1.5 text-[12.5px] text-[var(--text-3)]">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" strokeWidth={1.6} />
                       <span>{t("serviceStarting")}</span>
                     </span>
                   ) : (
                     <button
+                      type="button"
                       onClick={onStartOllama}
-                      className="px-2.5 py-1 rounded-xl bg-emerald-950/40 hover:bg-emerald-900/60 border border-emerald-800/50 text-emerald-300 text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--surface-hover)] text-[12.5px] text-[var(--text)] transition-colors cursor-pointer"
                     >
-                      <Play className="w-3 h-3 fill-current" />
+                      <Play className="w-3 h-3" strokeWidth={1.6} />
                       <span>{t("startService")}</span>
                     </button>
                   )}
                 </div>
               </div>
 
-              {/* Search & Filters Toolbar */}
-              <div className="p-3.5 rounded-2xl bg-[var(--bg-surface,#1f212a)] border border-[var(--border-color,#282a36)] space-y-3 shadow-xs">
-                {/* Search Input */}
-                <div className="relative flex items-center">
-                  <Search className="w-4 h-4 text-[var(--text-muted,#6b7280)] absolute left-3.5 rtl:left-auto rtl:right-3.5 pointer-events-none" />
+              {/* Search & Filters */}
+              <div className="space-y-3">
+                <div className="relative">
+                  <Search
+                    className="w-4 h-4 text-[var(--text-3)] absolute start-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                    strokeWidth={1.6}
+                  />
                   <input
                     type="text"
+                    dir="auto"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder={t("searchModelsPlaceholder")}
-                    className="w-full bg-[var(--input-bg,#16171e)] text-[var(--text-primary,#e6e9f0)] placeholder-[var(--text-muted,#6b7280)] text-xs pl-10 pr-10 rtl:pl-10 rtl:pr-10 py-2.5 rounded-xl border border-[var(--input-border,#2a2d3c)] focus:outline-none focus:border-[var(--accent-color,#818cf8)] font-sans"
+                    className="w-full rounded-[var(--radius-control)] bg-[var(--surface)] border border-[var(--border)] ps-10 pe-9 py-2 text-[14px] text-[var(--text)] placeholder-[var(--text-3)] focus:outline-none focus:border-[var(--focus-border)]"
                     autoFocus
                   />
                   {searchQuery && (
                     <button
+                      type="button"
                       onClick={() => setSearchQuery("")}
-                      className="absolute right-3.5 rtl:right-auto rtl:left-3.5 text-[var(--text-muted,#6b7280)] hover:text-[var(--text-secondary,#9ba3b2)] cursor-pointer"
+                      className="absolute end-3 top-1/2 -translate-y-1/2 text-[var(--text-3)] hover:text-[var(--text)] cursor-pointer"
                     >
-                      <X className="w-3.5 h-3.5" />
+                      <X className="w-3.5 h-3.5" strokeWidth={1.6} />
                     </button>
                   )}
                 </div>
 
-                {/* Filter Tabs & Sort */}
-                <div className="flex flex-wrap items-center justify-between gap-3 text-xs pt-0.5">
-                  <div className="flex items-center gap-1 bg-[var(--bg-primary,#131418)] p-1 rounded-xl border border-[var(--border-subtle,#1e2029)] text-xs">
-                    <button
-                      onClick={() => setCategoryFilter("all")}
-                      className={`px-2.5 py-1 rounded-lg font-medium transition-colors cursor-pointer ${
-                        categoryFilter === "all"
-                          ? "bg-[var(--bg-surface,#1f212a)] text-[var(--text-primary,#e6e9f0)] font-semibold shadow-xs"
-                          : "text-[var(--text-secondary,#9ba3b2)] hover:text-[var(--text-primary,#e6e9f0)]"
-                      }`}
-                    >
-                      {t("all")} ({models.length})
-                    </button>
-                    <button
-                      onClick={() => setCategoryFilter("vision")}
-                      className={`px-2.5 py-1 rounded-lg font-medium transition-colors flex items-center gap-1.5 cursor-pointer ${
-                        categoryFilter === "vision"
-                          ? "bg-[var(--bg-surface,#1f212a)] text-blue-400 font-semibold shadow-xs"
-                          : "text-[var(--text-secondary,#9ba3b2)] hover:text-[var(--text-primary,#e6e9f0)]"
-                      }`}
-                    >
-                      <Eye className="w-3.5 h-3.5" />
-                      <span>{t("vision")}</span>
-                    </button>
-                    <button
-                      onClick={() => setCategoryFilter("reasoning")}
-                      className={`px-2.5 py-1 rounded-lg font-medium transition-colors flex items-center gap-1.5 cursor-pointer ${
-                        categoryFilter === "reasoning"
-                          ? "bg-[var(--bg-surface,#1f212a)] text-purple-400 font-semibold shadow-xs"
-                          : "text-[var(--text-secondary,#9ba3b2)] hover:text-[var(--text-primary,#e6e9f0)]"
-                      }`}
-                    >
-                      <Brain className="w-3.5 h-3.5" />
-                      <span>{t("reasoning")}</span>
-                    </button>
-                    <button
-                      onClick={() => setCategoryFilter("favorites")}
-                      className={`px-2.5 py-1 rounded-lg font-medium transition-colors flex items-center gap-1.5 cursor-pointer ${
-                        categoryFilter === "favorites"
-                          ? "bg-[var(--bg-surface,#1f212a)] text-amber-400 font-semibold shadow-xs"
-                          : "text-[var(--text-secondary,#9ba3b2)] hover:text-[var(--text-primary,#e6e9f0)]"
-                      }`}
-                    >
-                      <Star className="w-3.5 h-3.5" />
-                      <span>{t("favorites")} ({favoriteModels.length})</span>
-                    </button>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-4 text-[13px]">
+                    {(
+                      [
+                        { id: "all", label: `${t("all")} (${models.length})` },
+                        { id: "vision", label: t("vision") },
+                        { id: "reasoning", label: t("reasoning") },
+                        { id: "favorites", label: `${t("favorites")} (${favoriteModels.length})` },
+                      ] as const
+                    ).map((cat) => (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => setCategoryFilter(cat.id)}
+                        className={`pb-0.5 border-b transition-colors cursor-pointer ${
+                          categoryFilter === cat.id
+                            ? "border-[var(--text)] text-[var(--text)] font-medium"
+                            : "border-transparent text-[var(--text-3)] hover:text-[var(--text)]"
+                        }`}
+                      >
+                        {cat.label}
+                      </button>
+                    ))}
                   </div>
 
-                  {/* Sorting */}
-                  <div className="flex items-center gap-2 text-xs text-[var(--text-secondary,#9ba3b2)]">
-                    <ArrowUpDown className="w-3.5 h-3.5 text-[var(--text-muted,#6b7280)]" />
-                    <span>{t("sortBy")}:</span>
-                    <select
-                      value={sortBy}
-                      onChange={(e) => setSortBy(e.target.value as any)}
-                      className="bg-[var(--input-bg,#16171e)] text-[var(--text-primary,#e6e9f0)] border border-[var(--input-border,#2a2d3c)] rounded-xl px-2.5 py-1.5 focus:outline-none text-xs"
-                    >
-                      <option value="name">{t("nameAsc")}</option>
-                      <option value="size">{t("sizeLargest")}</option>
-                      <option value="family">{t("family") || "Architecture"}</option>
-                    </select>
-                  </div>
+                  <select
+                    value={sortBy}
+                    onChange={(e) => setSortBy(e.target.value as "name" | "size" | "family")}
+                    aria-label={t("sortBy")}
+                    className="rounded-[var(--radius-control)] bg-[var(--surface)] border border-[var(--border)] px-2.5 py-1 text-[12.5px] text-[var(--text-2)] focus:outline-none focus:border-[var(--focus-border)] cursor-pointer"
+                  >
+                    <option value="name">{t("nameAsc")}</option>
+                    <option value="size">{t("sizeLargest")}</option>
+                    <option value="family">{t("family") || "Architecture"}</option>
+                  </select>
                 </div>
               </div>
 
-              {/* Chat Models List */}
-              <div className="space-y-2.5">
-                {filteredModels.length === 0 ? (
-                  <div className="p-10 text-center rounded-2xl bg-[var(--bg-surface,#1f212a)] border border-[var(--border-color,#282a36)] text-xs text-[var(--text-muted,#6b7280)] space-y-2">
-                    <p className="text-neutral-400 font-medium">No chat models found.</p>
-                    {models.length === 0 && (
-                      <p className="text-[var(--text-muted,#888)]">
-                        Ensure Ollama is running, or pull a model with <code className="bg-[var(--bg-primary,#131418)] px-2 py-0.5 rounded text-[var(--accent-color,#818cf8)] font-mono">ollama run llama3.2</code>
-                      </p>
+              {/* Models List */}
+              {filteredModels.length === 0 ? (
+                <div className="py-12 text-center space-y-2 border-t border-[var(--border-subtle-token)]">
+                  <p className="font-serif-display text-[20px] font-medium text-[var(--text)]">
+                    {models.length === 0
+                      ? ollamaServiceState === "Running"
+                        ? "No model installed"
+                        : "Ollama is not running"
+                      : "No matching models"}
+                  </p>
+                  <p className="text-[13.5px] text-[var(--text-3)] max-w-md mx-auto">
+                    {models.length === 0 ? (
+                      ollamaServiceState === "Running" ? (
+                        <>
+                          Install a model from Settings → Models, or run{" "}
+                          <code dir="ltr" className="font-mono text-[var(--text-2)]">
+                            ollama run llama3.2
+                          </code>
+                          .
+                        </>
+                      ) : (
+                        "Start Ollama above to load your installed models."
+                      )
+                    ) : (
+                      "Try clearing your search or switching filters."
                     )}
-                  </div>
-                ) : (
-                  filteredModels.map((m) => {
+                  </p>
+                </div>
+              ) : (
+                <div className="divide-y divide-[var(--border-subtle-token)] border-t border-[var(--border-subtle-token)]">
+                  {filteredModels.map((m) => {
                     const isSelected = selectedModel === m.name || selectedModel === m.model;
                     const caps = detectModelCapabilities(m.name, null, m);
-                    const hasVision = caps.supportsVision;
-                    const hasThinking = caps.supportsThinking === "supported";
+                    const isFav = favoriteModels.includes(m.name);
 
                     return (
                       <div
                         key={m.name}
-                        className={`group p-3.5 rounded-2xl border transition-all flex flex-col md:flex-row md:items-center justify-between gap-3.5 cursor-pointer ${
-                          isSelected
-                            ? "bg-[var(--bg-secondary,#191a21)] border-[var(--accent-color,#818cf8)] ring-1 ring-[var(--accent-color,#818cf8)]/30 shadow-md"
-                            : "bg-[var(--bg-surface,#1f212a)] border-[var(--border-color,#282a36)] hover:border-[var(--text-muted,#6b7280)]"
-                        }`}
-                        onClick={() => {
-                          onSelectModel(m.name);
-                        }}
+                        onClick={() => onSelectModel(m.name)}
+                        className="group py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer hover:bg-[var(--surface-hover)]/45 -mx-2 px-2 rounded-[var(--radius-control)] transition-colors"
                       >
-                        {/* Model Info & Badges */}
-                        <div className="flex items-center gap-3 overflow-hidden">
-                          <Cpu className={`w-4.5 h-4.5 shrink-0 ${
-                            isSelected ? "text-[var(--accent-color,#818cf8)]" : "text-[var(--text-secondary,#9ba3b2)]"
-                          }`} />
-
-                          <div className="flex flex-col text-left rtl:text-right overflow-hidden">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="font-mono font-bold text-xs text-[var(--text-primary,#e6e9f0)] truncate">
-                                {m.name}
+                        <div className="min-w-0 space-y-0.5 text-start">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span dir="ltr" className="font-mono text-[14px] font-medium text-[var(--text)] truncate">
+                              {m.name}
+                            </span>
+                            {isSelected && (
+                              <span className="inline-flex items-center gap-1 text-[12px] text-[var(--accent)] font-medium">
+                                <Check className="w-3.5 h-3.5" strokeWidth={1.8} />
+                                {t("active")}
                               </span>
-
-                              {isSelected && (
-                                <span className="px-2 py-0.5 rounded-full bg-[var(--accent-color,#818cf8)] text-white text-[9.5px] font-bold flex items-center gap-1 shadow-xs">
-                                  <Check className="w-2.5 h-2.5" />
-                                  <span>{t("active")}</span>
-                                </span>
-                              )}
-
-                              {hasVision && (
-                                <span className="px-1.5 py-0.5 rounded bg-blue-950/60 border border-blue-800/80 text-blue-300 text-[9.5px] font-medium flex items-center gap-1">
-                                  <Eye className="w-2.5 h-2.5" />
-                                  <span>{t("vision")}</span>
-                                </span>
-                              )}
-
-                              {hasThinking && (
-                                <span className="px-1.5 py-0.5 rounded bg-purple-950/60 border border-purple-800/80 text-purple-300 text-[9.5px] font-medium flex items-center gap-1">
-                                  <Brain className="w-2.5 h-2.5" />
-                                  <span>{t("reasoning")}</span>
-                                </span>
-                              )}
-                            </div>
-
-                            <div className="flex flex-wrap items-center gap-2 mt-1 text-[11px] text-[var(--text-muted,#6b7280)] font-mono">
-                              {m.details?.parameter_size && (
-                                <span className="text-[var(--text-secondary,#9ba3b2)] font-semibold">
-                                  {m.details.parameter_size}
-                                </span>
-                              )}
-                              {m.details?.family && (
-                                <>
-                                  <span>•</span>
-                                  <span className="capitalize">{m.details.family}</span>
-                                </>
-                              )}
-                              <span>•</span>
-                              <span className="flex items-center gap-1">
-                                <HardDrive className="w-3 h-3 text-[var(--text-muted,#6b7280)]" />
-                                {formatBytes(m.size)}
-                              </span>
-                            </div>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5 text-[12.5px] text-[var(--text-3)] tabular-nums">
+                            {m.details?.parameter_size && <span>{m.details.parameter_size}</span>}
+                            {m.details?.family && (
+                              <>
+                                <span>·</span>
+                                <span className="capitalize">{m.details.family}</span>
+                              </>
+                            )}
+                            <span>·</span>
+                            <span>{formatBytes(m.size)}</span>
+                            {caps.supportsVision && (
+                              <>
+                                <span>·</span>
+                                <span>{t("vision")}</span>
+                              </>
+                            )}
+                            {caps.supportsThinking === "supported" && (
+                              <>
+                                <span>·</span>
+                                <span>{t("reasoning")}</span>
+                              </>
+                            )}
                           </div>
                         </div>
 
-                        {/* Actions */}
-                        <div className="flex items-center gap-2 shrink-0 self-end md:self-auto" onClick={(e) => e.stopPropagation()}>
+                        <div
+                          className="flex items-center gap-1.5 shrink-0 self-end sm:self-center"
+                          onClick={(e) => e.stopPropagation()}
+                        >
                           <button
+                            type="button"
                             onClick={(e) => toggleFavorite(e, m.name)}
-                            className="p-1.5 rounded-xl bg-[var(--btn-bg,#1c1e27)] hover:bg-[var(--btn-hover,#262834)] border border-[var(--border-color,#282a36)] text-[var(--text-muted,#6b7280)] hover:text-amber-300 transition-colors cursor-pointer"
-                            title={favoriteModels.includes(m.name) ? "Remove favorite" : "Star favorite"}
+                            className={`p-1.5 rounded-[var(--radius-control)] transition-colors cursor-pointer ${
+                              isFav
+                                ? "text-[var(--accent)]"
+                                : "text-[var(--text-3)] hover:text-[var(--text)] hover:bg-[var(--surface-hover)]"
+                            }`}
+                            title={isFav ? "Remove favorite" : "Favorite"}
+                            aria-label={isFav ? "Remove favorite" : "Favorite"}
                           >
-                            <Star
-                              className={`w-3.5 h-3.5 ${
-                                favoriteModels.includes(m.name) ? "text-amber-400 fill-amber-400" : ""
-                              }`}
-                            />
-                          </button>
-
-                          <button
-                            onClick={() => onOpenModelDetails(m.name)}
-                            className="px-2.5 py-1.5 rounded-xl bg-[var(--btn-bg,#1c1e27)] hover:bg-[var(--btn-hover,#262834)] border border-[var(--border-color,#282a36)] text-xs text-[var(--text-secondary,#9ba3b2)] hover:text-[var(--text-primary,#e6e9f0)] transition-colors flex items-center gap-1.5 cursor-pointer font-medium"
-                          >
-                            <Info className="w-3 h-3" />
-                            <span>{t("modelDetails")}</span>
-                          </button>
-
-                          <button
-                            onClick={() => onOpenModelProfile(m.name)}
-                            className="px-2.5 py-1.5 rounded-xl bg-[var(--btn-bg,#1c1e27)] hover:bg-[var(--btn-hover,#262834)] border border-[var(--border-color,#282a36)] text-xs text-[var(--text-secondary,#9ba3b2)] hover:text-[var(--text-primary,#e6e9f0)] transition-colors flex items-center gap-1.5 cursor-pointer font-medium"
-                          >
-                            <SlidersHorizontal className="w-3 h-3" />
-                            <span>{t("modelProfile")}</span>
+                            <Star className={`w-4 h-4 ${isFav ? "fill-current" : ""}`} strokeWidth={1.6} />
                           </button>
 
                           <button
                             type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onSelectModel(m.name);
-                            }}
-                            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                            onClick={() => onOpenModelDetails(m.name)}
+                            className="p-1.5 rounded-[var(--radius-control)] text-[var(--text-3)] hover:text-[var(--text)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+                            title={t("modelDetails")}
+                            aria-label={t("modelDetails")}
+                          >
+                            <Info className="w-4 h-4" strokeWidth={1.6} />
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => onOpenModelProfile(m.name)}
+                            className="p-1.5 rounded-[var(--radius-control)] text-[var(--text-3)] hover:text-[var(--text)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+                            title={t("modelProfile")}
+                            aria-label={t("modelProfile")}
+                          >
+                            <SlidersHorizontal className="w-4 h-4" strokeWidth={1.6} />
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => onSelectModel(m.name)}
+                            className={`ms-1 px-3 py-1.5 rounded-[var(--radius-control)] text-[12.5px] font-medium transition-colors cursor-pointer ${
                               isSelected
-                                ? "bg-[var(--accent-color,#818cf8)] text-white hover:brightness-110 shadow-xs"
-                                : "bg-[var(--btn-bg,#1c1e27)] hover:bg-[var(--accent-color,#818cf8)] hover:text-white border border-[var(--border-color,#282a36)] text-[var(--text-primary,#e6e9f0)]"
+                                ? "bg-[var(--accent)] text-[var(--accent-ink)]"
+                                : "border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-hover)]"
                             }`}
                           >
-                            <span>{isSelected ? t("active") : t("select")}</span>
+                            {isSelected ? t("active") : t("select")}
                           </button>
                         </div>
                       </div>
                     );
-                  })
-                )}
-              </div>
+                  })}
+                </div>
+              )}
             </div>
           ) : (
-            <div className="space-y-4">
-              {/* ComfyUI Service Controls Bar (Compact & Visually Secondary) */}
-              <div className="px-4 py-3 rounded-2xl bg-[var(--bg-surface,#191b22)] border border-[var(--border-color,#282a36)] flex flex-wrap items-center justify-between gap-3 shadow-xs">
-                <div className="flex items-center gap-2.5">
-                  <span className={`w-2 h-2 rounded-full shrink-0 ${getStatusColor(comfyServiceState)}`} />
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-semibold text-[var(--text-primary,#eee)]">{t("comfyService")}:</span>
-                    <span className="text-xs font-mono font-medium text-[var(--text-secondary,#aaa)]">
-                      {comfyServiceState === "Running" ? t("serviceRunning") : comfyServiceState === "Starting" ? t("serviceStarting") : comfyServiceState === "Error" ? t("serviceError") : t("serviceStopped")}
-                    </span>
-                  </div>
-                  <span className="text-neutral-600 hidden sm:inline">•</span>
-                  <span className="text-[11px] font-mono text-[var(--text-muted,#777)] hidden sm:inline dir-ltr">
+            <div className="space-y-5">
+              {/* Quiet ComfyUI Service Row */}
+              <div className="flex flex-wrap items-center justify-between gap-3 py-3 border-b border-[var(--border-subtle-token)]">
+                <div className="flex items-center gap-2 text-[13.5px]">
+                  <span className="font-medium text-[var(--text)]">{t("comfyService")}</span>
+                  <span className="text-[var(--text-3)]">·</span>
+                  <span
+                    className={
+                      comfyServiceState === "Running"
+                        ? "text-[var(--success-token)]"
+                        : comfyServiceState === "Error"
+                        ? "text-[var(--danger)]"
+                        : "text-[var(--text-3)]"
+                    }
+                  >
+                    {serviceStatusLabel(comfyServiceState)}
+                  </span>
+                  <span className="text-[var(--text-3)] hidden sm:inline">·</span>
+                  <span dir="ltr" className="font-mono text-[12px] text-[var(--text-3)] hidden sm:inline">
                     {settings.comfyUiEndpoint || "http://127.0.0.1:8188"}
                   </span>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div>
                   {comfyServiceState === "Running" ? (
                     <button
+                      type="button"
                       onClick={onStopComfy}
-                      className="px-2.5 py-1 rounded-xl bg-red-950/40 hover:bg-red-900/60 border border-red-800/50 text-red-300 text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-[var(--radius-control)] border border-[var(--border)] text-[12.5px] text-[var(--text-2)] hover:text-[var(--danger)] hover:border-[var(--danger)]/40 transition-colors cursor-pointer"
                     >
-                      <Square className="w-3 h-3 fill-current" />
+                      <Square className="w-3 h-3" strokeWidth={1.6} />
                       <span>{t("stopService")}</span>
                     </button>
                   ) : comfyServiceState === "Starting" || isStartingComfy ? (
-                    <span className="px-2.5 py-1 rounded-xl bg-amber-950/40 border border-amber-800/50 text-amber-300 text-xs font-medium flex items-center gap-1.5">
-                      <Loader2 className="w-3 h-3 animate-spin" />
+                    <span className="inline-flex items-center gap-1.5 text-[12.5px] text-[var(--text-3)]">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" strokeWidth={1.6} />
                       <span>{t("serviceStarting")}</span>
                     </span>
                   ) : (
                     <button
+                      type="button"
                       onClick={onStartComfy}
-                      className="px-2.5 py-1 rounded-xl bg-emerald-950/40 hover:bg-emerald-900/60 border border-emerald-800/50 text-emerald-300 text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--surface-hover)] text-[12.5px] text-[var(--text)] transition-colors cursor-pointer"
                     >
-                      <Play className="w-3 h-3 fill-current" />
+                      <Play className="w-3 h-3" strokeWidth={1.6} />
                       <span>{t("startService")}</span>
                     </button>
                   )}
                 </div>
               </div>
 
-              {/* Checkpoint Search */}
-              <div className="relative flex items-center">
-                <Search className="w-4 h-4 text-[var(--text-muted,#6b7280)] absolute left-3.5 rtl:left-auto rtl:right-3.5 pointer-events-none" />
+              {/* Search */}
+              <div className="relative">
+                <Search
+                  className="w-4 h-4 text-[var(--text-3)] absolute start-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                  strokeWidth={1.6}
+                />
                 <input
                   type="text"
+                  dir="auto"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Filter ComfyUI checkpoints (e.g. DreamShaper_8, sd_xl, v1-5)..."
-                  className="w-full bg-[var(--input-bg,#16171e)] text-[var(--text-primary,#e6e9f0)] placeholder-[var(--text-muted,#6b7280)] text-xs pl-10 pr-10 rtl:pl-10 rtl:pr-10 py-2.5 rounded-xl border border-[var(--input-border,#2a2d3c)] focus:outline-none focus:border-[var(--accent-color,#818cf8)] font-sans"
+                  placeholder="Filter ComfyUI checkpoints..."
+                  className="w-full rounded-[var(--radius-control)] bg-[var(--surface)] border border-[var(--border)] ps-10 pe-9 py-2 text-[14px] text-[var(--text)] placeholder-[var(--text-3)] focus:outline-none focus:border-[var(--focus-border)]"
                 />
                 {searchQuery && (
                   <button
+                    type="button"
                     onClick={() => setSearchQuery("")}
-                    className="absolute right-3.5 rtl:right-auto rtl:left-3.5 text-[var(--text-muted,#6b7280)] hover:text-[var(--text-secondary,#9ba3b2)] cursor-pointer"
+                    className="absolute end-3 top-1/2 -translate-y-1/2 text-[var(--text-3)] hover:text-[var(--text)] cursor-pointer"
                   >
-                    <X className="w-3.5 h-3.5" />
+                    <X className="w-3.5 h-3.5" strokeWidth={1.6} />
                   </button>
                 )}
               </div>
 
-              {/* Active Image Checkpoint Profile Banner */}
-              {selectedImageModel && (
-                (() => {
-                  const activeProf = Storage.getImageModelProfile(selectedImageModel) || getDefaultImageModelProfile(selectedImageModel);
-                  return (
-                    <div className="px-4 py-3 rounded-2xl bg-[var(--bg-surface,#1f212a)] border border-[var(--border-color,#282a36)] flex flex-wrap items-center justify-between gap-3 shadow-xs">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <ImageIcon className="w-4.5 h-4.5 text-[var(--accent-color,#818cf8)] shrink-0" />
-                        <div className="min-w-0 text-left rtl:text-right">
-                          <div className="flex items-center gap-2">
-                            <span className="text-[11px] font-semibold text-[var(--text-muted,#888)]">{t("activeModelProfile")}:</span>
-                            <span className="font-mono text-xs font-bold text-[var(--text-primary,#eee)] truncate">{selectedImageModel}</span>
-                          </div>
-                          <div className="flex items-center gap-2 mt-0.5 text-[11px] font-mono text-[var(--text-secondary,#aaa)]">
-                            <span>{activeProf.width} × {activeProf.height} px</span>
-                            <span>•</span>
-                            <span className="capitalize">{activeProf.aspectRatio}</span>
-                            <span>•</span>
-                            <span className="capitalize">{activeProf.qualityPreset} quality</span>
-                          </div>
-                        </div>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => onOpenModelProfile(selectedImageModel)}
-                        className="px-3 py-1.5 rounded-xl bg-[var(--btn-bg,#1c1e27)] hover:bg-[var(--btn-hover,#262834)] border border-[var(--border-color,#282a36)] text-xs text-[var(--text-primary,#e6e9f0)] hover:text-white transition-colors flex items-center gap-1.5 cursor-pointer font-medium"
-                      >
-                        <SlidersHorizontal className="w-3 h-3 text-[var(--accent-color,#818cf8)]" />
-                        <span>{t("modelProfile")}</span>
-                      </button>
-                    </div>
-                  );
-                })()
-              )}
-
               {/* Checkpoints List */}
-              <div className="space-y-2">
-                {isLoadingImageModels ? (
-                  <div className="py-12 flex flex-col items-center justify-center text-xs text-[var(--text-muted,#888)] gap-2">
-                    <Loader2 className="w-5 h-5 animate-spin text-[var(--accent-color,#818cf8)]" />
-                    <span>Discovering ComfyUI checkpoints...</span>
-                  </div>
-                ) : filteredImageModels.length > 0 ? (
-                  filteredImageModels.map((ckpt) => {
+              {isLoadingImageModels ? (
+                <div className="py-12 flex flex-col items-center justify-center gap-2 text-[13px] text-[var(--text-3)]">
+                  <Loader2 className="w-4 h-4 animate-spin" strokeWidth={1.6} />
+                  <span>Loading checkpoints...</span>
+                </div>
+              ) : filteredImageModels.length > 0 ? (
+                <div className="divide-y divide-[var(--border-subtle-token)] border-t border-[var(--border-subtle-token)]">
+                  {filteredImageModels.map((ckpt) => {
                     const isSelected = ckpt === selectedImageModel;
                     const ckptProf = Storage.getImageModelProfile(ckpt) || getDefaultImageModelProfile(ckpt);
                     return (
                       <div
                         key={ckpt}
                         onClick={() => onSelectImageModel?.(ckpt)}
-                        className={`p-3.5 rounded-2xl border transition-all cursor-pointer flex items-center justify-between ${
-                          isSelected
-                            ? "bg-[var(--bg-secondary,#191a21)] border-[var(--accent-color,#818cf8)] ring-1 ring-[var(--accent-color,#818cf8)]/30 shadow-md"
-                            : "bg-[var(--bg-surface,#1f212a)] border-[var(--border-color,#282a36)] hover:border-[var(--text-muted,#6b7280)]"
-                        }`}
+                        className="py-3.5 flex items-center justify-between gap-3 cursor-pointer hover:bg-[var(--surface-hover)]/45 -mx-2 px-2 rounded-[var(--radius-control)] transition-colors"
                       >
-                        <div className="flex items-center gap-3 min-w-0 mr-3 rtl:mr-0 rtl:ml-3">
-                          <ImageIcon className={`w-4.5 h-4.5 shrink-0 ${
-                            isSelected ? "text-[var(--accent-color,#818cf8)]" : "text-[var(--text-muted,#888)]"
-                          }`} />
-                          <div className="min-w-0 text-left rtl:text-right">
-                            <span className="font-semibold text-xs text-[var(--text-primary,#eee)] font-mono block truncate" title={ckpt}>
+                        <div className="min-w-0 space-y-0.5 text-start">
+                          <div className="flex items-center gap-2">
+                            <span dir="ltr" className="font-mono text-[13.5px] font-medium text-[var(--text)] truncate" title={ckpt}>
                               {ckpt}
                             </span>
-                            <div className="flex items-center gap-2 mt-0.5 text-[11px] text-[var(--text-muted,#777)] font-mono">
-                              <span>{ckptProf.width} × {ckptProf.height}</span>
-                              <span>•</span>
-                              <span className="capitalize">{ckptProf.aspectRatio}</span>
-                              <span>•</span>
-                              <span className="capitalize">{ckptProf.qualityPreset}</span>
-                            </div>
+                            {isSelected && (
+                              <span className="inline-flex items-center gap-1 text-[12px] text-[var(--accent)] font-medium">
+                                <Check className="w-3.5 h-3.5" strokeWidth={1.8} />
+                                {t("active")}
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1.5 text-[12.5px] text-[var(--text-3)] tabular-nums">
+                            <span>
+                              {ckptProf.width} × {ckptProf.height}
+                            </span>
+                            <span>·</span>
+                            <span className="capitalize">{ckptProf.aspectRatio}</span>
+                            <span>·</span>
+                            <span className="capitalize">{ckptProf.qualityPreset}</span>
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-2 shrink-0" onClick={(e) => e.stopPropagation()}>
+                        <div className="flex items-center gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()}>
                           <button
                             type="button"
                             onClick={() => onOpenModelProfile(ckpt)}
-                            className="px-2.5 py-1.5 rounded-xl bg-[var(--btn-bg,#1c1e27)] hover:bg-[var(--btn-hover,#262834)] border border-[var(--border-color,#282a36)] text-xs text-[var(--text-secondary,#9ba3b2)] hover:text-[var(--text-primary,#e6e9f0)] transition-colors flex items-center gap-1.5 cursor-pointer font-medium"
-                            title="Configure image generation settings & defaults"
+                            className="p-1.5 rounded-[var(--radius-control)] text-[var(--text-3)] hover:text-[var(--text)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+                            title={t("modelProfile")}
+                            aria-label={t("modelProfile")}
                           >
-                            <SlidersHorizontal className="w-3 h-3" />
-                            <span>{t("modelProfile")}</span>
+                            <SlidersHorizontal className="w-4 h-4" strokeWidth={1.6} />
                           </button>
 
-                          {isSelected ? (
-                            <span className="px-3 py-1.5 rounded-xl bg-[var(--accent-color,#818cf8)] text-white text-xs font-semibold flex items-center gap-1.5 shadow-xs">
-                              <Check className="w-3.5 h-3.5" />
-                              <span>{t("active")}</span>
-                            </span>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => onSelectImageModel?.(ckpt)}
-                              className="px-3 py-1.5 rounded-xl bg-[var(--btn-bg,#1c1e27)] hover:bg-[var(--btn-hover,#262834)] border border-[var(--border-color,#282a36)] text-xs text-[var(--text-secondary,#9ba3b2)] hover:text-white transition-colors cursor-pointer font-medium"
-                            >
-                              {t("select")}
-                            </button>
-                          )}
+                          <button
+                            type="button"
+                            onClick={() => onSelectImageModel?.(ckpt)}
+                            className={`ms-1 px-3 py-1.5 rounded-[var(--radius-control)] text-[12.5px] font-medium transition-colors cursor-pointer ${
+                              isSelected
+                                ? "bg-[var(--accent)] text-[var(--accent-ink)]"
+                                : "border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-hover)]"
+                            }`}
+                          >
+                            {isSelected ? t("active") : t("select")}
+                          </button>
                         </div>
                       </div>
                     );
-                  })
-                ) : (
-                  <div className="p-8 rounded-2xl bg-[var(--bg-surface,#1f212a)] border border-[var(--border-color,#282a36)] text-center text-xs text-[var(--text-muted,#888)] space-y-1.5">
-                    <p className="font-medium text-neutral-300">No checkpoints available</p>
-                    <p className="text-[11px] text-neutral-500">
-                      {comfyServiceState !== "Running"
-                        ? "Start the ComfyUI service above to discover installed checkpoints."
-                        : "Place .safetensors checkpoint files in ComfyUI/models/checkpoints/ and refresh."}
-                    </p>
-                  </div>
-                )}
-              </div>
+                  })}
+                </div>
+              ) : (
+                <div className="py-12 text-center space-y-1.5 border-t border-[var(--border-subtle-token)]">
+                  <p className="font-serif-display text-[20px] font-medium text-[var(--text)]">
+                    No checkpoints available
+                  </p>
+                  <p className="text-[13.5px] text-[var(--text-3)]">
+                    {comfyServiceState !== "Running"
+                      ? "Start ComfyUI above to discover installed checkpoints."
+                      : "Place .safetensors files in ComfyUI/models/checkpoints/ and refresh."}
+                  </p>
+                </div>
+              )}
             </div>
           )}
         </div>

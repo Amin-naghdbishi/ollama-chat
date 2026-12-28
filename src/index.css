@@ -1,11 +1,78 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 @import "katex/dist/katex.min.css";
 
 /* ==========================================================================
-   LOCAL FONT FACES (Zero external CDN dependency)
+   LOCAL FONT FACES (100% offline: Space Grotesk, Estedad, Vazirmatn, JetBrains Mono)
    ========================================================================== */
 
-/* --- Plus Jakarta Sans (English / Latin Primary Font) --- */
+/* --- Space Grotesk (Display / Headings for Latin) --- */
+@font-face {
+  font-family: "Space Grotesk";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/space-grotesk-400.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Space Grotesk";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("/fonts/space-grotesk-500.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Space Grotesk";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("/fonts/space-grotesk-600.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Space Grotesk";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("/fonts/space-grotesk-700.woff2") format("woff2");
+}
+
+/* --- Estedad (Display / Headings for Persian & RTL) --- */
+@font-face {
+  font-family: "Estedad";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/estedad-400.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Estedad";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("/fonts/estedad-500.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Estedad";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("/fonts/estedad-600.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Estedad";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("/fonts/estedad-700.woff2") format("woff2");
+}
+
+/* --- Plus Jakarta Sans (Offline Latin fallback) --- */
 @font-face {
   font-family: "Plus Jakarta Sans";
   font-style: normal;
@@ -38,7 +105,7 @@
   src: url("/fonts/plus-jakarta-sans-bold.woff2") format("woff2");
 }
 
-/* --- Vazirmatn (Persian / Farsi & RTL Primary Font) --- */
+/* --- Vazirmatn (Persian / Farsi & RTL Fallback Font) --- */
 @font-face {
   font-family: "Vazirmatn";
   font-style: normal;
@@ -97,12 +164,290 @@
 }
 
 /* ==========================================================================
+   SHARED DESIGN TOKENS (Single source of truth for layout, color & type)
+   ========================================================================== */
+
+:root {
+  /* Typography */
+  --font-display: "Space Grotesk", "Estedad", "Vazirmatn", system-ui, sans-serif;
+  --font-serif: var(--font-display);
+  --font-sans: "Inter", "Vazirmatn", "Plus Jakarta Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+
+  --text-body: 15px;
+  --text-body-mobile: 16px;
+  --chat-line-height: 1.65;
+
+  /* 4/8px Spacing Scale */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+
+  /* Layout Metrics */
+  --sidebar-width: 270px;
+  --chat-max-width: 720px;
+  --settings-max-width: 680px;
+
+  /* Radius Scale */
+  --radius-control: 8px;
+  --radius-card: 12px;
+  --radius-composer: 20px;
+
+  /* Motion (150-200ms, calm settling curve) */
+  --duration-fast: 150ms;
+  --duration-base: 180ms;
+  --ease-calm: cubic-bezier(0.2, 0, 0, 1);
+
+  /* Shared Accent */
+  --accent: #d97757;
+  --accent-hover-token: #c86747;
+  --accent-active-token: #b95a3b;
+  --accent-ink: #141413;
+  --accent-soft: rgba(217, 119, 87, 0.14);
+}
+
+/* --- Dark Theme Tokens (Default) --- */
+:root,
+html.dark {
+  --canvas: #262624;
+  --surface: #2b2b29;
+  --surface-raised: #30302e;
+  --surface-hover: #353532;
+  --surface-active: #3a3a36;
+  --sidebar-bg: #1f1e1d;
+
+  --text: #f5f4ed;
+  --text-2: #c2c0b6;
+  --text-3: #9c9a92;
+
+  --border: rgba(245, 244, 237, 0.10);
+  --border-subtle-token: rgba(245, 244, 237, 0.06);
+  --border-strong-token: rgba(245, 244, 237, 0.18);
+  --focus-border: rgba(245, 244, 237, 0.28);
+  --focus-ring: rgba(217, 119, 87, 0.35);
+
+  --danger: #e56b60;
+  --danger-ink: #141413;
+  --danger-soft: rgba(229, 107, 96, 0.12);
+  --warning-token: #d8a25e;
+  --success-token: #7ab38a;
+
+  /* Legacy ThemeEngine CSS variable defaults */
+  --bg-primary: #262624;
+  --bg-secondary: #1f1e1d;
+  --bg-surface: #30302e;
+  --bg-elevated: #30302e;
+  --bg-header: #262624;
+
+  --text-primary: #f5f4ed;
+  --text-secondary: #c2c0b6;
+  --text-muted: #9c9a92;
+  --text-disabled: #6f6d66;
+
+  --accent-color: #d97757;
+  --accent-hover: #c86747;
+  --accent-active: #b95a3b;
+  --accent-text: #141413;
+
+  --btn-bg: #30302e;
+  --btn-text: #f5f4ed;
+  --btn-hover: #383835;
+  --btn-active: #40403c;
+  --btn-disabled-bg: #2a2a28;
+  --btn-disabled-text: #6f6d66;
+
+  --input-bg: #30302e;
+  --input-text: #f5f4ed;
+  --input-border: rgba(245, 244, 237, 0.10);
+  --input-focus: rgba(245, 244, 237, 0.28);
+  --input-placeholder: #9c9a92;
+
+  --bg-sidebar: #1f1e1d;
+  --sidebar-text: #c2c0b6;
+  --sidebar-hover: rgba(245, 244, 237, 0.05);
+  --sidebar-active: rgba(245, 244, 237, 0.08);
+  --sidebar-border: rgba(245, 244, 237, 0.07);
+
+  --bg-user-msg: #30302e;
+  --user-msg-text: #f5f4ed;
+  --bg-assistant-msg: transparent;
+  --assistant-msg-text: #f5f4ed;
+  --message-hover: rgba(245, 244, 237, 0.04);
+  --message-border: rgba(245, 244, 237, 0.08);
+
+  --composer-bg: #30302e;
+  --composer-border: rgba(245, 244, 237, 0.10);
+  --composer-hover-border: rgba(245, 244, 237, 0.18);
+  --composer-focus-border: rgba(245, 244, 237, 0.28);
+  --composer-text: #f5f4ed;
+  --composer-placeholder: #9c9a92;
+
+  --border-color: rgba(245, 244, 237, 0.10);
+  --border-subtle: rgba(245, 244, 237, 0.06);
+  --border-strong: rgba(245, 244, 237, 0.18);
+
+  --color-error: #e56b60;
+  --color-warning: #d8a25e;
+  --color-success: #7ab38a;
+  --link-color: #d97757;
+  --selection-bg: rgba(217, 119, 87, 0.28);
+  --selection-text: #f5f4ed;
+
+  --scrollbar-track: transparent;
+  --scrollbar-thumb: rgba(245, 244, 237, 0.14);
+  --scrollbar-thumb-hover: rgba(245, 244, 237, 0.26);
+
+  /* Syntax Highlighting - Warm Dark */
+  --code-bg: #1d1c1b;
+  --code-header-bg: #232220;
+  --code-text: #ecebe4;
+  --code-border: rgba(245, 244, 237, 0.09);
+  --code-inline-bg: rgba(245, 244, 237, 0.08);
+  --code-inline-text: #f0b29c;
+
+  --default-syntax-keyword: #e88e73;
+  --default-syntax-function: #9ec0e0;
+  --default-syntax-variable: #ecebe4;
+  --default-syntax-string: #a7c796;
+  --default-syntax-number: #e0b277;
+  --default-syntax-comment: #8f8d85;
+  --default-syntax-type: #d0b2dc;
+  --default-syntax-operator: #c2c0b6;
+  --default-syntax-constant: #e39b86;
+  --default-syntax-tag: #9dc298;
+  --default-syntax-attr: #a9c7df;
+  --default-syntax-builtin: #8fc1b7;
+  --default-syntax-punctuation: #9c9a92;
+  --default-syntax-regex: #a7c796;
+}
+
+/* --- Light Theme Tokens --- */
+html.light {
+  --canvas: #faf9f5;
+  --surface: #ffffff;
+  --surface-raised: #f4f2ec;
+  --surface-hover: #eeece5;
+  --surface-active: #e7e5dd;
+  --sidebar-bg: #f2f0ea;
+
+  --text: #141413;
+  --text-2: #3d3d3a;
+  --text-3: #73726c;
+
+  --border: rgba(20, 20, 19, 0.10);
+  --border-subtle-token: rgba(20, 20, 19, 0.06);
+  --border-strong-token: rgba(20, 20, 19, 0.18);
+  --focus-border: rgba(20, 20, 19, 0.30);
+  --focus-ring: rgba(217, 119, 87, 0.35);
+
+  --danger: #b9382c;
+  --danger-ink: #ffffff;
+  --danger-soft: rgba(185, 56, 44, 0.09);
+  --warning-token: #996414;
+  --success-token: #2d6f45;
+
+  /* Legacy ThemeEngine CSS variable defaults */
+  --bg-primary: #faf9f5;
+  --bg-secondary: #f2f0ea;
+  --bg-surface: #ffffff;
+  --bg-elevated: #ffffff;
+  --bg-header: #faf9f5;
+
+  --text-primary: #141413;
+  --text-secondary: #3d3d3a;
+  --text-muted: #73726c;
+  --text-disabled: #a5a39c;
+
+  --accent-color: #d97757;
+  --accent-hover: #c86747;
+  --accent-active: #b95a3b;
+  --accent-text: #141413;
+
+  --btn-bg: #ffffff;
+  --btn-text: #141413;
+  --btn-hover: #f2f0ea;
+  --btn-active: #e8e6de;
+  --btn-disabled-bg: #f2f0ea;
+  --btn-disabled-text: #a5a39c;
+
+  --input-bg: #ffffff;
+  --input-text: #141413;
+  --input-border: rgba(20, 20, 19, 0.12);
+  --input-focus: rgba(20, 20, 19, 0.30);
+  --input-placeholder: #73726c;
+
+  --bg-sidebar: #f2f0ea;
+  --sidebar-text: #3d3d3a;
+  --sidebar-hover: rgba(20, 20, 19, 0.05);
+  --sidebar-active: rgba(20, 20, 19, 0.08);
+  --sidebar-border: rgba(20, 20, 19, 0.07);
+
+  --bg-user-msg: #f0eee7;
+  --user-msg-text: #141413;
+  --bg-assistant-msg: transparent;
+  --assistant-msg-text: #141413;
+  --message-hover: rgba(20, 20, 19, 0.03);
+  --message-border: rgba(20, 20, 19, 0.08);
+
+  --composer-bg: #ffffff;
+  --composer-border: rgba(20, 20, 19, 0.11);
+  --composer-hover-border: rgba(20, 20, 19, 0.20);
+  --composer-focus-border: rgba(20, 20, 19, 0.30);
+  --composer-text: #141413;
+  --composer-placeholder: #73726c;
+
+  --border-color: rgba(20, 20, 19, 0.10);
+  --border-subtle: rgba(20, 20, 19, 0.06);
+  --border-strong: rgba(20, 20, 19, 0.18);
+
+  --color-error: #b9382c;
+  --color-warning: #996414;
+  --color-success: #2d6f45;
+  --link-color: #b45335;
+  --selection-bg: rgba(217, 119, 87, 0.22);
+  --selection-text: #141413;
+
+  --scrollbar-track: transparent;
+  --scrollbar-thumb: rgba(20, 20, 19, 0.14);
+  --scrollbar-thumb-hover: rgba(20, 20, 19, 0.26);
+
+  /* Syntax Highlighting - Warm Light */
+  --code-bg: #f4f2ec;
+  --code-header-bg: #eceae2;
+  --code-text: #22221f;
+  --code-border: rgba(20, 20, 19, 0.09);
+  --code-inline-bg: rgba(20, 20, 19, 0.06);
+  --code-inline-text: #a13a23;
+
+  --default-syntax-keyword: #a13a23;
+  --default-syntax-function: #1f5c99;
+  --default-syntax-variable: #22221f;
+  --default-syntax-string: #2c6e3b;
+  --default-syntax-number: #8f4f0e;
+  --default-syntax-comment: #6e6c65;
+  --default-syntax-type: #69419c;
+  --default-syntax-operator: #3d3d3a;
+  --default-syntax-constant: #1d4e89;
+  --default-syntax-tag: #2c6e3b;
+  --default-syntax-attr: #1f5c99;
+  --default-syntax-builtin: #1e6270;
+  --default-syntax-punctuation: #73726c;
+  --default-syntax-regex: #2c6e3b;
+}
+
+/* ==========================================================================
    GLOBAL CUSTOM SCROLLBAR SYSTEM
    ========================================================================== */
 
 * {
   scrollbar-width: thin;
-  scrollbar-color: var(--scrollbar-thumb, rgba(255, 255, 255, 0.15)) var(--scrollbar-track, transparent);
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
 
 ::-webkit-scrollbar {
@@ -111,17 +456,17 @@
 }
 
 ::-webkit-scrollbar-track {
-  background: var(--scrollbar-track, transparent);
+  background: var(--scrollbar-track);
 }
 
 ::-webkit-scrollbar-thumb {
-  background: var(--scrollbar-thumb, rgba(255, 255, 255, 0.15));
+  background: var(--scrollbar-thumb);
   border-radius: 9999px;
-  transition: background-color 0.2s ease;
+  transition: background-color var(--duration-fast) var(--ease-calm);
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--scrollbar-thumb-hover, rgba(255, 255, 255, 0.3));
+  background: var(--scrollbar-thumb-hover);
 }
 
 ::-webkit-scrollbar-corner {
@@ -130,7 +475,7 @@
 
 .custom-scrollbar {
   scrollbar-width: thin;
-  scrollbar-color: var(--scrollbar-thumb, rgba(255, 255, 255, 0.15)) var(--scrollbar-track, transparent);
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
 
 .custom-scrollbar::-webkit-scrollbar {
@@ -139,25 +484,38 @@
 }
 
 .custom-scrollbar::-webkit-scrollbar-track {
-  background: var(--scrollbar-track, transparent);
+  background: var(--scrollbar-track);
 }
 
 .custom-scrollbar::-webkit-scrollbar-thumb {
-  background: var(--scrollbar-thumb, rgba(255, 255, 255, 0.15));
+  background: var(--scrollbar-thumb);
   border-radius: 9999px;
 }
 
 .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-  background: var(--scrollbar-thumb-hover, rgba(255, 255, 255, 0.3));
+  background: var(--scrollbar-thumb-hover);
 }
 
 /* ==========================================================================
-   GLOBAL SELECTION & BODY / TYPOGRAPHY STYLING
+   GLOBAL SELECTION, FOCUS, BODY & TYPOGRAPHY
    ========================================================================== */
 
 ::selection {
-  background-color: var(--selection-bg, rgba(129, 140, 248, 0.3));
-  color: var(--selection-text, #ffffff);
+  background-color: var(--selection-bg);
+  color: var(--selection-text);
+}
+
+/* Calm, accessible focus indicator (replaces bright blue browser outlines) */
+:focus-visible {
+  outline: 1.5px solid var(--focus-border);
+  outline-offset: 2px;
+}
+
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: none;
+  border-color: var(--focus-border);
 }
 
 html,
@@ -173,28 +531,54 @@ body,
   overflow: hidden;
   position: fixed;
   top: 0;
-  left: 0;
+  inset-inline-start: 0;
 }
 
 body {
-  background-color: var(--bg-primary, #0d0d10);
-  color: var(--text-primary, #f3f4f6);
-  font-family: "Plus Jakarta Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  transition: background-color 0.25s ease, color 0.25s ease;
+  background-color: var(--bg-primary);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: var(--text-body);
+  line-height: 1.55;
+  transition: background-color var(--duration-base) var(--ease-calm),
+    color var(--duration-base) var(--ease-calm);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* Mobile typography step-up for markdown & message readability */
+.font-serif-display,
+.font-display {
+  font-family: var(--font-display);
+}
+
+html[lang="fa"] .font-serif-display,
+html[lang="fa"] .font-display,
+html[dir="rtl"] .font-serif-display,
+html[dir="rtl"] .font-display,
+[dir="rtl"].font-serif-display,
+[dir="rtl"].font-display {
+  font-family: "Estedad", "Space Grotesk", "Vazirmatn", system-ui, sans-serif;
+}
+
+.font-sans-ui {
+  font-family: var(--font-sans);
+}
+
+/* Chat prose typography & readability */
+.markdown-body {
+  line-height: var(--chat-line-height);
+}
+
 .markdown-body p,
 .markdown-body li {
-  font-size: 16px;
+  font-size: var(--text-body-mobile);
+  line-height: var(--chat-line-height);
 }
 
 @media (min-width: 640px) {
   .markdown-body p,
   .markdown-body li {
-    font-size: 15px;
+    font-size: var(--text-body);
   }
 }
 
@@ -203,22 +587,22 @@ html[lang="fa"],
 html[dir="rtl"],
 [dir="rtl"],
 .font-vazir {
-  font-family: "Vazirmatn", "Plus Jakarta Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-family: "Vazirmatn", "Inter", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
 }
 
 html[lang="en"],
 html[dir="ltr"],
 .font-latin {
-  font-family: "Plus Jakarta Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-family: var(--font-sans);
 }
 
-/* Monospace font standard with pristine character distinction */
+/* Monospace code always LTR */
 .font-mono,
 pre,
 code,
 kbd,
 samp {
-  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace !important;
+  font-family: var(--font-mono) !important;
   font-feature-settings: "calt" 1, "liga" 1, "zero" 1;
   direction: ltr !important;
   text-align: left;
@@ -242,10 +626,14 @@ samp {
   unicode-bidi: embed;
 }
 
+/* ==========================================================================
+   MOTION (150-200ms, compositor-only, respects reduced motion)
+   ========================================================================== */
+
 @keyframes scaleIn {
   from {
     opacity: 0;
-    transform: scale(0.96);
+    transform: scale(0.97);
   }
   to {
     opacity: 1;
@@ -263,70 +651,22 @@ samp {
 }
 
 .animate-scaleIn {
-  animation: scaleIn 0.15s ease-out forwards;
+  animation: scaleIn var(--duration-fast) var(--ease-calm) forwards;
 }
 
 .animate-fadeIn {
-  animation: fadeIn 0.15s ease-out forwards;
+  animation: fadeIn var(--duration-base) var(--ease-calm) forwards;
 }
 
-/* ==========================================================================
-   SYNTAX HIGHLIGHTING TOKENS - DARK MODE (DEFAULT)
-   ========================================================================== */
-
-:root,
-html.dark {
-  --code-bg: #121319;
-  --code-header-bg: #181a23;
-  --code-text: #e2e8f0;
-  --code-border: #282a36;
-  --code-inline-bg: #1e202b;
-  --code-inline-text: #f472b6;
-
-  /* Syntax Highlighting Default Palette - Dark */
-  --default-syntax-keyword: #ff7b72;
-  --default-syntax-function: #79c0ff;
-  --default-syntax-variable: #e2e8f0;
-  --default-syntax-string: #a5d6ff;
-  --default-syntax-number: #ffa657;
-  --default-syntax-comment: #8b949e;
-  --default-syntax-type: #d2a8ff;
-  --default-syntax-operator: #cbd5e1;
-  --default-syntax-constant: #f472b6;
-  --default-syntax-tag: #7ee787;
-  --default-syntax-attr: #79c0ff;
-  --default-syntax-builtin: #56d364;
-  --default-syntax-punctuation: #94a3b8;
-  --default-syntax-regex: #7ee787;
-}
-
-/* ==========================================================================
-   SYNTAX HIGHLIGHTING TOKENS - LIGHT MODE
-   ========================================================================== */
-
-html.light {
-  --code-bg: #f6f8fa;
-  --code-header-bg: #ebeff5;
-  --code-text: #24292f;
-  --code-border: #d0d7de;
-  --code-inline-bg: #eff2f6;
-  --code-inline-text: #cf222e;
-
-  /* Syntax Highlighting Optimized Palette - Light */
-  --default-syntax-keyword: #cf222e;
-  --default-syntax-function: #0969da;
-  --default-syntax-variable: #24292f;
-  --default-syntax-string: #0a8537;
-  --default-syntax-number: #953800;
-  --default-syntax-comment: #57606a;
-  --default-syntax-type: #8250df;
-  --default-syntax-operator: #24292f;
-  --default-syntax-constant: #0550ae;
-  --default-syntax-tag: #116329;
-  --default-syntax-attr: #0969da;
-  --default-syntax-builtin: #0e7490;
-  --default-syntax-punctuation: #57606a;
-  --default-syntax-regex: #b42318;
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 /* ==========================================================================
@@ -334,17 +674,16 @@ html.light {
    ========================================================================== */
 
 .hljs {
-  color: var(--code-text, #e2e8f0);
+  color: var(--code-text);
   background: transparent;
-  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important;
+  font-family: var(--font-mono) !important;
   font-size: 13px;
-  line-height: 1.7;
-  letter-spacing: 0.015em;
+  line-height: 1.65;
+  letter-spacing: 0.01em;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* Comments, JSDoc, Docstrings */
 .hljs-comment,
 .hljs-quote,
 .hljs-doctag {
@@ -352,7 +691,6 @@ html.light {
   font-style: italic;
 }
 
-/* Keywords (import, export, const, let, if, else, return, def, function, class, etc.) */
 .hljs-keyword,
 .hljs-selector-tag,
 .hljs-section {
@@ -360,7 +698,6 @@ html.light {
   font-weight: 600;
 }
 
-/* Functions & Methods */
 .hljs-title.function_,
 .hljs-function .hljs-title,
 .hljs-title {
@@ -368,7 +705,6 @@ html.light {
   font-weight: 500;
 }
 
-/* Classes, Interfaces, Types, Structs & Parameters */
 .hljs-title.class_,
 .hljs-class .hljs-title,
 .hljs-type,
@@ -377,52 +713,44 @@ html.light {
   font-weight: 600;
 }
 
-/* Strings, Template Literals, Character Constants */
 .hljs-string,
 .hljs-template-punctuation,
 .hljs-string .hljs-subst {
   color: var(--syntax-string, var(--default-syntax-string));
 }
 
-/* Numbers, Floats, Hex, Binaries */
 .hljs-number {
   color: var(--syntax-number, var(--default-syntax-number));
   font-weight: 500;
 }
 
-/* Built-in Objects & Global Symbols (console, window, Array, len, Math, etc.) */
 .hljs-built_in,
 .hljs-symbol {
   color: var(--syntax-builtin, var(--default-syntax-builtin));
 }
 
-/* Literals & Constants (true, false, null, undefined, None, etc.) */
 .hljs-literal {
   color: var(--syntax-constant, var(--default-syntax-constant));
   font-weight: 600;
 }
 
-/* Decorators, Meta, Directives, Annotations (#include, @decorator) */
 .hljs-meta,
 .hljs-meta .hljs-keyword,
 .hljs-meta .hljs-string {
   color: var(--syntax-keyword, var(--default-syntax-keyword));
 }
 
-/* Operators (=, +, -, *, =>, ===, &&, ||, ?: etc.) */
 .hljs-operator {
   color: var(--syntax-operator, var(--default-syntax-operator));
   font-weight: 500;
 }
 
-/* Variables, Properties, JSON Keys */
 .hljs-variable,
 .hljs-template-variable,
 .hljs-property {
   color: var(--syntax-variable, var(--default-syntax-variable));
 }
 
-/* HTML / XML / JSX Tag Names */
 .hljs-tag {
   color: var(--syntax-tag, var(--default-syntax-tag));
 }
@@ -432,23 +760,19 @@ html.light {
   font-weight: 600;
 }
 
-/* Attributes (className, onClick, href, id, etc.) */
 .hljs-attr,
 .hljs-attribute {
   color: var(--syntax-attr, var(--default-syntax-attr));
 }
 
-/* Punctuation (Brackets, Semicolons, Colons, Commas) */
 .hljs-punctuation {
   color: var(--syntax-punctuation, var(--default-syntax-punctuation));
 }
 
-/* Regular Expressions */
 .hljs-regexp {
   color: var(--syntax-regex, var(--default-syntax-regex));
 }
 
-/* Markdown Specific Elements in Code */
 .hljs-bullet {
   color: var(--syntax-number, var(--default-syntax-number));
 }
@@ -458,7 +782,7 @@ html.light {
 }
 
 .hljs-strong {
-  font-weight: bold;
+  font-weight: 600;
 }
 
 .hljs-link {
@@ -470,9 +794,7 @@ html.light {
   color: var(--syntax-string, var(--default-syntax-string));
 }
 
-/* ==========================================================================
-   SOFT FLOWING GRADIENTS (Restrained Purple, Violet, Blue & Turquoise)
-   ========================================================================== */
+/* Keyframes retained for image generation placeholder indicator */
 @keyframes flow-1 {
   0% { transform: translate(-10%, -10%) scale(1); }
   50% { transform: translate(25%, 20%) scale(1.15); }
@@ -509,4 +831,245 @@ html.light {
 .animate-flow-4 {
   animation: flow-4 14s linear infinite;
 }
+
+/* ==========================================================================
+   LIQUID GLASS OPTICAL MATERIAL SYSTEM (Apple WWDC 2025 inspired)
+   Layered translucency + rim specular highlights + SVG edge refraction
+   (with graceful progressive fallback for non-Chromium browsers).
+   ========================================================================== */
+
+:root {
+  --lg-px: 50%;
+  --lg-py: 18%;
+}
+
+/* Subtle glass shimmer overlay on main workspace when a photo is behind */
+html.liquid-glass body {
+  background-color: var(--bg-primary);
+}
+
+html.liquid-glass .glass-surface,
+html.liquid-glass aside,
+html.liquid-glass .composer-shell,
+html.liquid-glass [role="dialog"] > div,
+html.liquid-glass .glass-menu {
+  backdrop-filter: blur(22px) saturate(185%) brightness(1.04);
+  -webkit-backdrop-filter: blur(22px) saturate(185%) brightness(1.04);
+  box-shadow: var(--lg-shadow);
+  background-image: linear-gradient(
+    145deg,
+    var(--lg-sheen) 0%,
+    transparent 38%,
+    transparent 74%,
+    rgba(255, 255, 255, 0.04) 100%
+  );
+  transition: background-color 180ms var(--ease-calm),
+    border-color 180ms var(--ease-calm),
+    box-shadow 180ms var(--ease-calm);
+}
+
+/* Apply real optical lens edge refraction where Chromium SVG backdrop-filter is supported */
+html.liquid-glass[data-glass-refract="svg"] .composer-shell,
+html.liquid-glass[data-glass-refract="svg"] .glass-surface,
+html.liquid-glass[data-glass-refract="svg"] .glass-menu,
+html.liquid-glass[data-glass-refract="svg"] [role="dialog"] > div {
+  backdrop-filter: url("#liquid-glass-refract") blur(16px) saturate(185%) brightness(1.05);
+  -webkit-backdrop-filter: blur(16px) saturate(185%) brightness(1.05);
+}
+
+/* Sidebar translucent floating glass panel */
+html.liquid-glass aside {
+  border-color: var(--border) !important;
+  box-shadow:
+    inset -1px 0 0 var(--lg-rim-light),
+    0 8px 28px rgba(0, 0, 0, 0.16);
+}
+
+html.liquid-glass[dir="rtl"] aside {
+  box-shadow:
+    inset 1px 0 0 var(--lg-rim-light),
+    0 8px 28px rgba(0, 0, 0, 0.16);
+}
+
+/* Composer curved specular glass shell with pointer-reactive glint */
+html.liquid-glass .composer-shell {
+  position: relative;
+  border-color: var(--lg-rim-light);
+  background-image:
+    radial-gradient(
+      420px circle at var(--lg-px) var(--lg-py),
+      var(--lg-sheen),
+      transparent 60%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.10) 0%,
+      transparent 40%,
+      rgba(255, 255, 255, 0.03) 100%
+    );
+}
+
+/* Interactive buttons inside Liquid Glass react smoothly with crisp rim highlights */
+html.liquid-glass .glass-control,
+html.liquid-glass button[aria-pressed],
+html.liquid-glass header button {
+  backdrop-filter: blur(14px) saturate(160%);
+  -webkit-backdrop-filter: blur(14px) saturate(160%);
+  box-shadow: inset 0 1px 0 var(--lg-rim-light);
+  transition: transform 140ms var(--ease-calm),
+    background-color 150ms var(--ease-calm),
+    box-shadow 150ms var(--ease-calm),
+    border-color 150ms var(--ease-calm);
+}
+
+html.liquid-glass .glass-control:active,
+html.liquid-glass button[aria-pressed]:active {
+  transform: scale(0.97);
+}
+
+/* Keep glass text razor-sharp and readable on complex backgrounds */
+html.liquid-glass h1,
+html.liquid-glass h2,
+html.liquid-glass h3,
+html.liquid-glass .markdown-body {
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+html.light.liquid-glass h1,
+html.light.liquid-glass h2,
+html.light.liquid-glass h3,
+html.light.liquid-glass .markdown-body {
+  text-shadow: 0 1px 1px rgba(255, 255, 255, 0.35);
+}
+
+/* Keep Settings panes translucent in Liquid Glass mode so the background shows through softly */
+html.liquid-glass .settings-canvas,
+html.liquid-glass .app-workspace {
+  background-color: var(--canvas);
+}
+
+html.liquid-glass[data-has-bg="true"] .settings-canvas,
+html.liquid-glass[data-has-bg="true"] .app-workspace,
+html.liquid-glass[data-has-bg="true"] .settings-header {
+  background-color: transparent !important;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  html.liquid-glass .glass-surface,
+  html.liquid-glass aside,
+  html.liquid-glass .composer-shell,
+  html.liquid-glass [role="dialog"] > div,
+  html.liquid-glass .glass-menu {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+}
+
+/* ==========================================================================
+   «قطره‌ها» (DROPLETS) THINKING / WRITING INDICATOR
+   Two accent-colored droplets smoothly approach, merge, gently stretch,
+   and separate in a continuous ~1.6s loop. Zero jumps, compositor-only.
+   ========================================================================== */
+
+.droplets-svg .droplet {
+  transform-origin: 13px 9px;
+  will-change: transform, opacity;
+}
+
+.droplets-svg .droplet-glass-glint {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 200ms var(--ease-calm);
+}
+
+/* Glassy bead sheen + subtle optical rim glow when Liquid Glass is active */
+html.liquid-glass .droplets-svg {
+  filter: drop-shadow(0 1px 4px color-mix(in srgb, var(--accent) 42%, transparent))
+    drop-shadow(0 0 1px rgba(255, 255, 255, 0.35));
+}
+
+html.liquid-glass .droplets-svg .droplet {
+  fill-opacity: 0.86;
+}
+
+html.liquid-glass .droplets-svg .droplet-glass-glint {
+  opacity: 0.9;
+}
+
+@keyframes droplet-a-loop {
+  0% {
+    transform: translateX(-5.2px) scale(0.96, 1.02);
+  }
+  28% {
+    transform: translateX(-1.3px) scale(1.04, 0.96);
+  }
+  44% {
+    transform: translateX(0px) scale(1.22, 0.88);
+  }
+  58% {
+    transform: translateX(0.4px) scale(0.94, 1.12);
+  }
+  78% {
+    transform: translateX(-2.6px) scale(1.06, 0.94);
+  }
+  100% {
+    transform: translateX(-5.2px) scale(0.96, 1.02);
+  }
+}
+
+@keyframes droplet-b-loop {
+  0% {
+    transform: translateX(5.2px) scale(0.96, 1.02);
+  }
+  28% {
+    transform: translateX(1.3px) scale(1.04, 0.96);
+  }
+  44% {
+    transform: translateX(0px) scale(1.18, 0.86);
+  }
+  58% {
+    transform: translateX(-0.4px) scale(0.92, 1.10);
+  }
+  78% {
+    transform: translateX(2.6px) scale(1.06, 0.94);
+  }
+  100% {
+    transform: translateX(5.2px) scale(0.96, 1.02);
+  }
+}
+
+@keyframes droplets-reduced-pulse {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 0.95;
+  }
+}
+
+.droplets-svg .droplet-a {
+  animation: droplet-a-loop 1.6s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+
+.droplets-svg .droplet-b {
+  animation: droplet-b-loop 1.6s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+
+/* Reduced motion: gentle fade only, zero movement */
+@media (prefers-reduced-motion: reduce) {
+  .droplets-svg .droplet-a {
+    transform: translateX(-3.8px) !important;
+    animation: droplets-reduced-pulse 1.8s ease-in-out infinite !important;
+    animation-duration: 1.8s !important;
+    animation-iteration-count: infinite !important;
+  }
+  .droplets-svg .droplet-b {
+    transform: translateX(3.8px) !important;
+    animation: droplets-reduced-pulse 1.8s ease-in-out infinite !important;
+    animation-duration: 1.8s !important;
+    animation-iteration-count: infinite !important;
+  }
+}
+
 

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from "react";
+import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import {
   AppSettings,
   ChatMessage,
@@ -15,7 +15,7 @@ import {
   ServicesStatusResponse,
 } from "./types";
 import { Storage, DEFAULT_SETTINGS } from "./lib/storage";
-import { OllamaApi, detectModelCapabilities } from "./services/ollamaApi";
+import { OllamaApi, detectModelCapabilities, getCachedModelMaxContext } from "./services/ollamaApi";
 import { ProviderService } from "./services/providerService";
 import { ComfyApi } from "./services/comfyApi";
 import { detectImageIntent, synthesizeImagePrompt, synthesizeImageEditPrompt } from "./services/imagePromptService";
@@ -26,9 +26,32 @@ import {
   getDefaultImageModelProfile,
 } from "./services/imageSettingsService";
 import { FALLBACK_DEMO_MODELS } from "./lib/constants";
-import { pruneMessagesForContext } from "./lib/contextUtils";
+import {
+  applyTier1Compaction,
+  buildComposerContextMeter,
+  buildContext,
+  cancelCompaction,
+  compactConversationIncremental,
+  contextStore,
+  estimateTextTokens,
+  indexConversationEmbeddings,
+  invalidateSummaryForMessages,
+  recordModelTokenObservation,
+  retrieveContextSnippets,
+} from "./lib/context";
+import {
+  ContextSummaryData,
+  ConversationContextOverrides,
+  ConversationContextSettings,
+} from "./lib/context/types";
 import { ThemeEngine } from "./lib/themeEngine";
+import {
+  BackgroundStore,
+  BackgroundSettings,
+  DEFAULT_BACKGROUND_SETTINGS,
+} from "./lib/backgroundStore";
 import { detectCodeIntent, detectFileIntent } from "./lib/activityDetector";
+import { GlassFilterSvg } from "./components/GlassFilterSvg";
 import { Sidebar } from "./components/Sidebar";
 import { Header } from "./components/Header";
 import { ModelSpecsPanel } from "./components/ModelSpecsPanel";
@@ -43,11 +66,13 @@ import { ModelDetailsView } from "./components/views/ModelDetailsView";
 import { ModelProfileView } from "./components/views/ModelProfileView";
 import { TroubleshooterView } from "./components/views/TroubleshooterView";
 import { ContextExplorerView } from "./components/views/ContextExplorerView";
+import { ChatsView, ChatsFilterTab } from "./components/views/ChatsView";
 import { ContextToolsModal } from "./components/ContextToolsModal";
 import { MemoryService } from "./services/memoryService";
 
 export type ActiveView =
   | { type: "chat" }
+  | { type: "chats"; tab?: ChatsFilterTab }
   | { type: "settings"; tab?: SettingsTabId }
   | { type: "model-selection" }
   | { type: "model-details"; modelName: string }
@@ -83,6 +108,76 @@ export default function App() {
     }
   }, [settings.language]);
 
+  // Background Image State (persisted via IndexedDB + localStorage)
+  const [backgroundImageUrl, setBackgroundImageUrl] = useState<string | null>(null);
+  const [backgroundSettings, setBackgroundSettings] = useState<BackgroundSettings>(() =>
+    BackgroundStore.getSettings()
+  );
+
+  useEffect(() => {
+    let mounted = true;
+    void BackgroundStore.loadImage().then((url) => {
+      if (mounted && url) {
+        setBackgroundImageUrl(url);
+      }
+    });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.setAttribute(
+      "data-has-bg",
+      backgroundImageUrl ? "true" : "false"
+    );
+  }, [backgroundImageUrl]);
+
+  const handleChangeBackgroundSettings = useCallback((next: BackgroundSettings) => {
+    setBackgroundSettings(next);
+    BackgroundStore.saveSettings(next);
+  }, []);
+
+  const handleUploadBackgroundImage = useCallback(async (dataUrl: string) => {
+    setBackgroundImageUrl(dataUrl);
+    await BackgroundStore.saveImage(dataUrl);
+    setBackgroundSettings((prev) => {
+      const next = { ...prev, hasImage: true };
+      BackgroundStore.saveSettings(next);
+      return next;
+    });
+  }, []);
+
+  const handleRemoveBackgroundImage = useCallback(async () => {
+    setBackgroundImageUrl(null);
+    await BackgroundStore.removeImage();
+    setBackgroundSettings((prev) => {
+      const next = { ...prev, hasImage: false };
+      BackgroundStore.saveSettings(next);
+      return next;
+    });
+  }, []);
+
+  // Track Liquid Glass live state (reacts immediately to live preview toggles as well as saved themes)
+  const [isGlassActive, setIsGlassActive] = useState<boolean>(() =>
+    typeof document !== "undefined"
+      ? document.documentElement.classList.contains("liquid-glass")
+      : false
+  );
+
+  useEffect(() => {
+    const sync = () => {
+      setIsGlassActive(document.documentElement.classList.contains("liquid-glass"));
+    };
+    sync();
+    const observer = new MutationObserver(sync);
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["class", "data-glass"],
+    });
+    return () => observer.disconnect();
+  }, [settings.theme]);
+
   // Connection & Models
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>({
     isConnected: false,
@@ -107,6 +202,33 @@ export default function App() {
 
   // Conversations & Folders State
   const [conversations, setConversations] = useState<Conversation[]>(() => Storage.getConversations());
+  const conversationsRef = useRef<Conversation[]>(conversations);
+  useEffect(() => {
+    conversationsRef.current = conversations;
+  }, [conversations]);
+
+  // Initialize versioned IndexedDB context store, hydrate calibrations, and migrate legacy memories (idempotent)
+  useEffect(() => {
+    void (async () => {
+      try {
+        await contextStore.init();
+        await contextStore.hydrateCalibrationCache();
+        await contextStore.migrateLegacyLocalStorageMemories();
+      } catch (err) {
+        console.warn("Context store initialization fallback:", err);
+      }
+    })();
+  }, []);
+
+  const [liveSummaryHistory, setLiveSummaryHistory] = useState<ContextSummaryData[]>([]);
+  const [liveOverrides, setLiveOverrides] = useState<ConversationContextOverrides | null>(null);
+  const [isCompactingLive, setIsCompactingLive] = useState(false);
+  const [contextRevision, setContextRevision] = useState(0);
+
+  const bumpContextRevision = useCallback(() => {
+    setContextRevision((r) => r + 1);
+  }, []);
+
   const [folders, setFolders] = useState<ChatFolder[]>(() => Storage.getFolders());
   const [activeConversationId, setActiveConversationId] = useState<string | null>(() => Storage.getActiveConversationId());
   const [drafts, setDrafts] = useState<Record<string, string>>(() => Storage.getDrafts());
@@ -473,23 +595,6 @@ export default function App() {
   }, [checkServicesAndImageModels]);
 
   useEffect(() => {
-    ThemeEngine.applyTheme(settings.theme || "dark");
-
-    if (settings.theme === "system") {
-      const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
-      const handleChange = () => ThemeEngine.applyTheme("system");
-      mediaQuery.addEventListener("change", handleChange);
-      return () => mediaQuery.removeEventListener("change", handleChange);
-    }
-  }, [settings.theme]);
-
-  useEffect(() => {
-    const isFa = settings.language === "fa";
-    document.documentElement.dir = isFa ? "rtl" : "ltr";
-    document.documentElement.lang = settings.language || "en";
-  }, [settings.language]);
-
-  useEffect(() => {
     checkHealthAndModels();
   }, [checkHealthAndModels]);
 
@@ -523,6 +628,231 @@ export default function App() {
 
   // Active Conversation Helper
   const activeConversation = conversations.find((c) => c.id === activeConversationId) || null;
+
+  // Keep live summary history & overrides synced with contextStore for the active conversation
+  useEffect(() => {
+    if (!activeConversationId) {
+      setLiveSummaryHistory([]);
+      setLiveOverrides(null);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const [hist, ov] = await Promise.all([
+          contextStore.getSummaryHistory(activeConversationId),
+          contextStore.getOverrides(activeConversationId),
+        ]);
+        if (!cancelled) {
+          setLiveSummaryHistory(hist);
+          setLiveOverrides(ov);
+        }
+      } catch {
+        // Ignore transient store errors
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeConversationId, contextRevision]);
+
+  const activeLiveSummary = useMemo(
+    () => liveSummaryHistory.find((s) => !s.invalidated) || null,
+    [liveSummaryHistory]
+  );
+
+  // Single source of truth for composer meter, ContextExplorerView, and ContextToolsModal
+  const liveBuildResult = useMemo(() => {
+    if (!activeConversation) return null;
+    const modelForView = selectedModel || activeConversation.modelId || "ollama";
+    const rawModel = modelForView.includes("::") ? modelForView.split("::").slice(1).join("::") : modelForView;
+    const preserve =
+      activeConversation.contextSettings?.preserveRecentUserTurns ??
+      settings.contextPreserveRecentTurns ??
+      4;
+    const tier1 = applyTier1Compaction(activeConversation.messages, { preserveRecentUserTurns: preserve });
+    return buildContext(
+      {
+        id: activeConversation.id,
+        title: activeConversation.title,
+        systemPrompt: activeConversation.systemPrompt,
+        messages: tier1.messages,
+        contextSettings: activeConversation.contextSettings,
+      },
+      null,
+      modelForView,
+      settings,
+      {
+        modelMaxCtx: getCachedModelMaxContext(rawModel),
+        summary: activeLiveSummary,
+        pinnedMessageIds: liveOverrides?.pinnedMessageIds,
+        excludedMessageIds: liveOverrides?.excludedMessageIds,
+        pinnedNotes: liveOverrides?.pinnedNotes,
+      }
+    );
+  }, [activeConversation, selectedModel, settings, activeLiveSummary, liveOverrides]);
+
+  const composerContextMeter = useMemo(
+    () => buildComposerContextMeter(liveBuildResult?.report),
+    [liveBuildResult]
+  );
+
+  const handleTogglePinMessage = useCallback(
+    async (messageId: string) => {
+      if (!activeConversationId) return;
+      const current = await contextStore.getOverrides(activeConversationId);
+      const exists = current.pinnedMessageIds.includes(messageId);
+      const nextPins = exists
+        ? current.pinnedMessageIds.filter((id) => id !== messageId)
+        : [...current.pinnedMessageIds, messageId];
+      const next: ConversationContextOverrides = {
+        ...current,
+        pinnedMessageIds: nextPins,
+        excludedMessageIds: exists ? current.excludedMessageIds : current.excludedMessageIds.filter((id) => id !== messageId),
+        updatedAt: Date.now(),
+      };
+      await contextStore.saveOverrides(next);
+      setLiveOverrides(next);
+      bumpContextRevision();
+    },
+    [activeConversationId, bumpContextRevision]
+  );
+
+  const handleToggleExcludeMessage = useCallback(
+    async (messageId: string) => {
+      if (!activeConversationId) return;
+      const current = await contextStore.getOverrides(activeConversationId);
+      const exists = current.excludedMessageIds.includes(messageId);
+      const nextExcl = exists
+        ? current.excludedMessageIds.filter((id) => id !== messageId)
+        : [...current.excludedMessageIds, messageId];
+      const next: ConversationContextOverrides = {
+        ...current,
+        excludedMessageIds: nextExcl,
+        pinnedMessageIds: exists ? current.pinnedMessageIds : current.pinnedMessageIds.filter((id) => id !== messageId),
+        updatedAt: Date.now(),
+      };
+      await contextStore.saveOverrides(next);
+      setLiveOverrides(next);
+      bumpContextRevision();
+    },
+    [activeConversationId, bumpContextRevision]
+  );
+
+  const handleJumpToMessage = useCallback((messageId: string) => {
+    setActiveView({ type: "chat" });
+    setTimeout(() => {
+      const el = document.getElementById(`message-${messageId}`);
+      el?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 80);
+  }, []);
+
+  const handleSaveSummaryEdit = useCallback(
+    async (updated: ContextSummaryData) => {
+      await contextStore.saveSummary(updated);
+      bumpContextRevision();
+    },
+    [bumpContextRevision]
+  );
+
+  const handleRestoreSummaryVersion = useCallback(
+    async (summaryId: string) => {
+      const target = liveSummaryHistory.find((s) => s.id === summaryId);
+      if (!target) return;
+      const nextVersion = (liveSummaryHistory[0]?.version || 0) + 1;
+      await contextStore.saveSummary({
+        ...target,
+        id: `sum-${target.conversationId}-v${nextVersion}-restore`,
+        version: nextVersion,
+        previousVersion: activeLiveSummary?.version,
+        invalidated: false,
+        invalidatedReason: undefined,
+        updatedAt: Date.now(),
+      });
+      bumpContextRevision();
+    },
+    [liveSummaryHistory, activeLiveSummary, bumpContextRevision]
+  );
+
+  const handleCompactNow = useCallback(async () => {
+    if (!activeConversation) return;
+    setIsCompactingLive(true);
+    try {
+      const modelToUse = selectedModel || activeConversation.modelId || "ollama";
+      const summarizerModelId = activeConversation.contextSettings?.summarizerModel || modelToUse;
+      await compactConversationIncremental({
+        conversation: {
+          id: activeConversation.id,
+          messages: activeConversation.messages.filter((m) => !m.isStreaming),
+          contextSettings: activeConversation.contextSettings,
+        },
+        settings,
+        activeModel: modelToUse,
+        summarizerModel: summarizerModelId,
+        summarizerNumCtx: liveBuildResult?.report.budget.numCtx || settings.numCtx || 4096,
+        preserveRecentUserTurns:
+          activeConversation.contextSettings?.preserveRecentUserTurns ??
+          settings.contextPreserveRecentTurns ??
+          4,
+        previousSummary: activeLiveSummary,
+      });
+      bumpContextRevision();
+    } finally {
+      setIsCompactingLive(false);
+    }
+  }, [activeConversation, selectedModel, settings, liveBuildResult, activeLiveSummary, bumpContextRevision]);
+
+  const handleCancelCompaction = useCallback(() => {
+    if (!activeConversationId) return;
+    cancelCompaction(activeConversationId);
+    setIsCompactingLive(false);
+  }, [activeConversationId]);
+
+  const handleSaveConversationContextSettings = useCallback(
+    (next: ConversationContextSettings) => {
+      if (!activeConversationId) return;
+      setConversations((prev) =>
+        prev.map((c) => (c.id === activeConversationId ? { ...c, contextSettings: next } : c))
+      );
+      bumpContextRevision();
+    },
+    [activeConversationId, bumpContextRevision]
+  );
+
+  const handleNewChatWithSummary = useCallback(
+    async (summary: ContextSummaryData) => {
+      const newId = `conv-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const modelId = selectedModel || activeConversation?.modelId || "ollama";
+      const newConv: Conversation = {
+        id: newId,
+        title: `${activeConversation?.title || "Chat"} (Summary)`,
+        modelId,
+        systemPrompt: activeConversation?.systemPrompt,
+        messages: [],
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        contextSettings: activeConversation?.contextSettings,
+      };
+      const seededSummary: ContextSummaryData = {
+        ...summary,
+        id: `sum-${newId}-v1`,
+        conversationId: newId,
+        version: 1,
+        previousVersion: undefined,
+        invalidated: false,
+        coveredMessageIds: [],
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      };
+      await contextStore.saveSummary(seededSummary);
+      setConversations((prev) => [newConv, ...prev]);
+      setActiveConversationId(newId);
+      Storage.saveActiveConversationId(newId);
+      setActiveView({ type: "chat" });
+      bumpContextRevision();
+    },
+    [selectedModel, activeConversation, bumpContextRevision]
+  );
 
   // Global Keyboard Shortcuts
   useEffect(() => {
@@ -560,7 +890,7 @@ export default function App() {
     }
     const newConv: Conversation = {
       id: Math.random().toString(36).substring(2, 9),
-      title: "New Chat",
+      title: settings.language === "fa" ? "چت جدید" : "New Chat",
       modelId: selectedModel || "ollama",
       messages: [],
       createdAt: Date.now(),
@@ -738,77 +1068,246 @@ export default function App() {
     };
     setAiActivityState(initialActivityState);
 
-    // Process context through Context Compression & Memory Engine:
-    // 1. Monitors token usage vs model's context window (triggers auto-compression at 90%)
-    // 2. Performs relevance retrieval for past context/facts matching user prompt
-    // 3. Injects compressed memory block into effective system prompt
-    // 4. Prunes messages if necessary to guarantee context window limits
-    const contextProcess = MemoryService.processContextForDispatch({
-      messages: historyMessages,
-      systemPrompt: activeConversation?.systemPrompt,
-      numCtx: settings.numCtx || 4096,
-      modelName: modelToUse,
-      conversationId: activeConversation?.id,
-      conversationTitle: activeConversation?.title,
-      onStatusChange: (phase) => {
-        const updated: AIActivityState = { phase, timestamp: Date.now() };
-        setAiActivityState(updated);
-        setLiveMetrics((prev) => ({ ...prev, activityState: updated }));
-      },
+    // Look up the authoritative target conversation by ID (avoids stale closure on new chats)
+    const targetConv = conversationsRef.current.find((c) => c.id === conversationId) || null;
+    const rawModelName = modelToUse.includes("::") ? modelToUse.split("::").slice(1).join("::") : modelToUse;
+
+    // Fetch/cache model max context from /api/show if not yet known (best effort)
+    let modelMaxCtx = getCachedModelMaxContext(rawModelName);
+    if (!modelMaxCtx && !modelToUse.includes("::") && connectionStatus.isConnected) {
+      try {
+        await OllamaApi.fetchModelInfo(settings, rawModelName);
+        modelMaxCtx = getCachedModelMaxContext(rawModelName);
+      } catch {
+        // Proceed with configured settings.numCtx
+      }
+    }
+
+    const latestMessage = historyMessages.length > 0 ? historyMessages[historyMessages.length - 1] : null;
+    const priorMessages = historyMessages.length > 0 ? historyMessages.slice(0, -1) : [];
+
+    // Load persisted active rolling summary & overrides from IndexedDB store
+    const [storedSummary, storedOverrides] = await Promise.all([
+      contextStore.getActiveSummary(conversationId).catch(() => null),
+      contextStore.getOverrides(conversationId).catch(() => null),
+    ]);
+    let activeSummary = storedSummary;
+
+    const preserveRecentTurns =
+      targetConv?.contextSettings?.preserveRecentUserTurns ??
+      settings.contextPreserveRecentTurns ??
+      4;
+
+    // Resolve optional OpenAI-compatible endpoint for Tier 2 compaction
+    const resolveSummarizerEndpoint = (targetModelId: string) => {
+      if (!targetModelId.includes("::")) return undefined;
+      const [providerId, ...rest] = targetModelId.split("::");
+      const provider = ProviderService.getProviderById(providerId);
+      if (!provider || provider.type === "ollama") return undefined;
+      const cleanBase = (provider.endpoint || "").trim().replace(/\/$/, "");
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (provider.apiKey) {
+        headers["Authorization"] = provider.apiKey.startsWith("Bearer ")
+          ? provider.apiKey
+          : `Bearer ${provider.apiKey}`;
+      }
+      if (provider.organizationId) {
+        headers["OpenAI-Organization"] = provider.organizationId;
+      }
+      const useProxy = provider.connectionMode !== "direct";
+      const targetUrl = `${cleanBase}/chat/completions`;
+      return {
+        url: useProxy ? "/api/provider-proxy" : targetUrl,
+        headers: useProxy
+          ? {
+              ...headers,
+              "x-target-url": targetUrl,
+              ...(provider.apiKey ? { "x-target-api-key": provider.apiKey } : {}),
+              ...(provider.organizationId ? { "x-target-org-id": provider.organizationId } : {}),
+            }
+          : headers,
+        rawModel: rest.join("::"),
+      };
+    };
+
+    // Apply Tier 1 (no model call) on a copy of older history without mutating saved messages
+    const tier1 = applyTier1Compaction(priorMessages, {
+      preserveRecentUserTurns: preserveRecentTurns,
     });
 
-    const prunedMessages = contextProcess.prunedMessages;
-    const effectiveSystemPrompt = contextProcess.effectiveSystemPrompt;
-    const estimatedPromptTokens = contextProcess.totalPromptTokens;
-    const isPruned = prunedMessages.length < historyMessages.length;
-    const totalOriginalMessages = historyMessages.length;
-    const includedMessagesCount = prunedMessages.length;
+    const convForPlanning = {
+      id: conversationId,
+      title: targetConv?.title || "Active Chat",
+      systemPrompt: targetConv?.systemPrompt,
+      messages: tier1.messages,
+      contextSettings: targetConv?.contextSettings,
+    };
+
+    // Retrieve relevant snippets (semantic via Ollama /api/embed if configured, keyword fallback otherwise).
+    // Cross-conversation recall is strictly OFF by default.
+    const recentExcludeCount = Math.min(priorMessages.length, Math.max(0, preserveRecentTurns) * 2);
+    const excludeMessageIds = [
+      ...priorMessages.slice(-recentExcludeCount).map((m) => m.id),
+      ...(latestMessage ? [latestMessage.id] : []),
+    ];
+    let retrievedSnippets: Awaited<ReturnType<typeof retrieveContextSnippets>>["snippets"] = [];
+    if (latestMessage?.content?.trim()) {
+      try {
+        const retrieval = await retrieveContextSnippets({
+          query: latestMessage.content,
+          conversation: {
+            id: conversationId,
+            title: targetConv?.title || "Active Chat",
+            messages: priorMessages,
+          },
+          allConversations: conversationsRef.current.map((c) => ({
+            id: c.id,
+            title: c.title,
+            messages: c.id === conversationId ? priorMessages : c.messages,
+          })),
+          settings,
+          embeddingModel: targetConv?.contextSettings?.embeddingModel,
+          crossConversationRecall: Boolean(targetConv?.contextSettings?.crossConversationRecall),
+          excludeMessageIds,
+          signal: abortController.signal,
+        });
+        retrievedSnippets = retrieval.snippets;
+      } catch {
+        retrievedSnippets = [];
+      }
+    }
+
+    const runBuildContext = (preserveRecentUserTurns?: number, summaryOverride = activeSummary) =>
+      buildContext(convForPlanning, latestMessage, modelToUse, settings, {
+        modelMaxCtx,
+        preserveRecentUserTurns,
+        summary: summaryOverride,
+        retrievedSnippets,
+        pinnedMessageIds: storedOverrides?.pinnedMessageIds,
+        excludedMessageIds: storedOverrides?.excludedMessageIds,
+        pinnedNotes: storedOverrides?.pinnedNotes,
+      });
+
+    let built = runBuildContext();
+
+    // Lock numCtx per conversation once established so subsequent turns avoid unnecessary reloads
+    if (targetConv && !targetConv.contextSettings?.numCtx) {
+      const lockedNumCtx = built.report.budget.numCtx;
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === conversationId
+            ? {
+                ...c,
+                contextSettings: {
+                  ...(c.contextSettings || {}),
+                  numCtx: lockedNumCtx,
+                },
+              }
+            : c
+        )
+      );
+    }
+
+    // Refuse silently truncating a single message larger than the entire input budget
+    if (built.report.isBlockedOverflow) {
+      const overflowMsg =
+        built.report.overflowMessageFa && settings.language === "fa"
+          ? built.report.overflowMessageFa
+          : built.report.overflowMessage ||
+            built.report.overflowMessageFa ||
+            "این پیام از بودجه ورودی مدل بزرگ‌تر است.";
+      setConversations((prev) =>
+        prev.map((conv) => {
+          if (conv.id !== conversationId) return conv;
+          return {
+            ...conv,
+            messages: conv.messages.map((m) =>
+              m.id === assistantMessageId
+                ? {
+                    ...m,
+                    content: "",
+                    isError: true,
+                    errorMessage: overflowMsg,
+                    isStreaming: false,
+                  }
+                : m
+            ),
+          };
+        })
+      );
+      setIsGenerating(false);
+      abortControllerRef.current = null;
+      return;
+    }
 
     const currentModelObj = models.find(
-      (m) => m.name === modelToUse || m.model === modelToUse
+      (m) => m.name === modelToUse || m.model === modelToUse || m.name === rawModelName
     );
-    const capabilities = detectModelCapabilities(modelToUse, null, currentModelObj);
+    const capabilities = detectModelCapabilities(rawModelName, null, currentModelObj);
 
-    setLiveMetrics({
-      isGenerating: true,
-      modelName: modelToUse,
-      parameterSize: currentModelObj?.details?.parameter_size,
-      quantization: currentModelObj?.details?.quantization_level,
-      contextWindow: settings.numCtx,
-      promptTokens: estimatedPromptTokens,
-      generatedTokens: 0,
-      tokensPerSec: 0,
-      elapsedMs: 0,
-      activityState: initialActivityState,
-    });
+    const dispatchWithPlan = async (plan: typeof built) => {
+      const estimatedPromptTokens = plan.report.usedTokens;
+      const isPruned = plan.chatMessages.length < historyMessages.length;
 
-    try {
+      setLiveMetrics({
+        isGenerating: true,
+        modelName: modelToUse,
+        parameterSize: currentModelObj?.details?.parameter_size,
+        quantization: currentModelObj?.details?.quantization_level,
+        contextWindow: plan.report.budget.numCtx,
+        promptTokens: estimatedPromptTokens,
+        generatedTokens: 0,
+        tokensPerSec: 0,
+        elapsedMs: 0,
+        activityState: initialActivityState,
+      });
+
       await ProviderService.sendChatStream({
         settings,
         modelId: modelToUse,
-        messages: prunedMessages,
-        systemPrompt: effectiveSystemPrompt,
+        messages: plan.chatMessages,
+        systemPrompt: plan.effectiveSystemPrompt || undefined,
+        numCtx: plan.report.budget.numCtx,
+        numPredict: plan.report.budget.outputReserve,
+        ollamaVersion: connectionStatus.version,
+        skipSystemPromptResolution: true,
         signal: abortController.signal,
         onDebugInfo: (debug) => {
           const lastUserMsg = historyMessages[historyMessages.length - 1];
           setLastDebugInfo({
             ...debug,
             estimatedTokens: estimatedPromptTokens,
-            totalOriginalMessages,
-            includedMessagesCount,
+            totalOriginalMessages: historyMessages.length,
+            includedMessagesCount: plan.chatMessages.length,
             isPruned,
             supportsThinking: capabilities.supportsThinking,
             supportsVision: capabilities.supportsVision,
-            retrievedMemoriesCount: contextProcess.retrievedMemories.length,
-            tokensSavedByCompression: contextProcess.tokensSaved,
-            wasCompressed: contextProcess.wasCompressed,
-            citations: contextProcess.citations,
-            intentInfo: contextProcess.intentInfo,
+            retrievedMemoriesCount: plan.report.retrievedCount,
+            tokensSavedByCompression: 0,
+            wasCompressed: plan.report.hasSummary,
+            contextReport: plan.report,
             attachmentsCount: {
               images: (lastUserMsg?.attachments || []).filter((a) => a.isImage).length,
               files: (lastUserMsg?.attachments || []).filter((a) => !a.isImage).length,
             },
           });
+        },
+        onStats: (stats) => {
+          if (stats?.promptEvalCount && stats.promptEvalCount > 0) {
+            const obs = recordModelTokenObservation({
+              modelId: modelToUse,
+              estimatedPromptTokens,
+              promptEvalCount: stats.promptEvalCount,
+              hasCachedPrefix: plan.report.hasSummary || plan.chatMessages.length > 2,
+            });
+            if (obs.accepted) {
+              void contextStore.saveCalibration(obs.calibration).catch(() => {});
+            }
+            setLiveMetrics((prev) => ({
+              ...prev,
+              promptTokens: stats.promptEvalCount,
+            }));
+          }
         },
         onChunk: (chunkText, chunkThinking) => {
           if (chunkText) assistantText += chunkText;
@@ -816,7 +1315,7 @@ export default function App() {
 
           const thinkingDuration = thinkingText ? Date.now() - startTime : undefined;
           const elapsed = Date.now() - startTime;
-          const approxTokens = Math.ceil((assistantText.length + thinkingText.length) / 3.8);
+          const approxTokens = estimateTextTokens(assistantText + thinkingText);
           const tokPerSec = elapsed > 0 ? approxTokens / (elapsed / 1000) : 0;
 
           // Compute streaming activity state
@@ -866,6 +1365,54 @@ export default function App() {
           );
         },
       });
+    };
+
+    try {
+      try {
+        await dispatchWithPlan(built);
+      } catch (firstErr: any) {
+        if (firstErr?.isContextOverflow && !abortController.signal.aborted) {
+          // On context overflow: compact (Tier 1 + Tier 2) once, then retry with tighter recent turns
+          const summarizerModelId = targetConv?.contextSettings?.summarizerModel || modelToUse;
+          const expectedIds = priorMessages.map((m) => m.id).join(",");
+          const compactRes = await compactConversationIncremental({
+            conversation: {
+              id: conversationId,
+              messages: priorMessages,
+              contextSettings: targetConv?.contextSettings,
+            },
+            settings,
+            activeModel: modelToUse,
+            summarizerModel: summarizerModelId,
+            summarizerNumCtx: built.report.budget.numCtx,
+            preserveRecentUserTurns: 1,
+            previousSummary: activeSummary,
+            signal: abortController.signal,
+            openaiEndpoint: resolveSummarizerEndpoint(summarizerModelId),
+            verifyCurrentState: () => {
+              const latest = conversationsRef.current.find((c) => c.id === conversationId);
+              if (!latest) return false;
+              const currentPrefixIds = latest.messages.slice(0, priorMessages.length).map((m) => m.id).join(",");
+              return currentPrefixIds === expectedIds;
+            },
+          });
+          if (compactRes.committed && compactRes.summary) {
+            activeSummary = compactRes.summary;
+          }
+
+          const retryPlan = runBuildContext(1, activeSummary);
+          if (!retryPlan.report.isBlockedOverflow) {
+            assistantText = "";
+            thinkingText = "";
+            built = retryPlan;
+            await dispatchWithPlan(retryPlan);
+          } else {
+            throw firstErr;
+          }
+        } else {
+          throw firstErr;
+        }
+      }
 
       // Stream successfully completed: ensure connected status
       setConnectionStatus((prev) => ({
@@ -892,6 +1439,59 @@ export default function App() {
           };
         })
       );
+
+      // Background Tier 2 compaction once threshold is crossed (non-blocking, guarded by lock & commit check)
+      if (built.report.shouldCompact && targetConv?.contextSettings?.autoCompact !== false) {
+        const summarizerModelId = targetConv?.contextSettings?.summarizerModel || modelToUse;
+        const expectedSnapshot = conversationsRef.current.find((c) => c.id === conversationId);
+        if (expectedSnapshot && expectedSnapshot.messages.length > 0) {
+          const expectedIds = priorMessages.map((m) => m.id).join(",");
+          void compactConversationIncremental({
+            conversation: {
+              id: conversationId,
+              messages: expectedSnapshot.messages.filter((m) => !m.isStreaming),
+              contextSettings: expectedSnapshot.contextSettings,
+            },
+            settings,
+            activeModel: modelToUse,
+            summarizerModel: summarizerModelId,
+            summarizerNumCtx: built.report.budget.numCtx,
+            preserveRecentUserTurns: preserveRecentTurns,
+            previousSummary: activeSummary,
+            openaiEndpoint: resolveSummarizerEndpoint(summarizerModelId),
+            verifyCurrentState: () => {
+              const latest = conversationsRef.current.find((c) => c.id === conversationId);
+              if (!latest) return false;
+              const currentPrefixIds = latest.messages.slice(0, priorMessages.length).map((m) => m.id).join(",");
+              return currentPrefixIds === expectedIds;
+            },
+          });
+        }
+      }
+
+      // Non-blocking background embedding indexing when an embedding model is selected
+      const embeddingModel = targetConv?.contextSettings?.embeddingModel;
+      if (embeddingModel && embeddingModel.trim()) {
+        const latestConv = conversationsRef.current.find((c) => c.id === conversationId);
+        if (latestConv && latestConv.messages.length > 0) {
+          const finalizedMessages = latestConv.messages
+            .map((m) =>
+              m.id === assistantMessageId
+                ? { ...m, content: assistantText, isStreaming: false }
+                : m
+            )
+            .filter((m) => !m.isStreaming && !m.isError);
+          void indexConversationEmbeddings({
+            conversation: {
+              id: latestConv.id,
+              title: latestConv.title,
+              messages: finalizedMessages,
+            },
+            settings,
+            model: embeddingModel,
+          }).catch(() => {});
+        }
+      }
     } catch (err: any) {
       if (err.name === "AbortError" || err.message?.includes("cancelled")) {
         // User aborted request
@@ -914,7 +1514,9 @@ export default function App() {
         );
       } else {
         // Handle Error gracefully without losing user input or conversation context
-        const errorMsg = err.message || "Failed to generate response from local Ollama.";
+        const errorMsg = err?.isContextOverflow
+          ? `خطای سرریز کانتکست: اندازه درخواست حتی پس از تلاش مجدد با تاریخچه کوتاه‌تر از ظرفیت مدل (${built.report.budget.numCtx} توکن) بیشتر است. لطفاً کانتکست را افزایش دهید یا گفتگو را فشرده کنید.`
+          : err.message || "Failed to generate response from local Ollama.";
         const isNotRunning =
           errorMsg.includes("not running") ||
           errorMsg.includes("ECONNREFUSED") ||
@@ -972,7 +1574,7 @@ export default function App() {
       // Create new conversation
       const newConv: Conversation = {
         id: Math.random().toString(36).substring(2, 9),
-        title: content.slice(0, 32) || "New Chat",
+        title: content.slice(0, 32) || (settings.language === "fa" ? "چت جدید" : "New Chat"),
         modelId: selectedModel || "ollama",
         messages: [],
         createdAt: Date.now(),
@@ -982,7 +1584,10 @@ export default function App() {
       setActiveConversationId(newConv.id);
       currentConvId = newConv.id;
       targetConv = newConv;
-    } else if (targetConv.title === "New Chat" && content.trim()) {
+    } else if (
+      (targetConv.title === "New Chat" || targetConv.title === "چت جدید") &&
+      content.trim()
+    ) {
       // Auto-rename conversation based on first query
       handleRenameConversation(currentConvId, content.slice(0, 36).trim());
     }
@@ -1195,6 +1800,15 @@ export default function App() {
       )
     );
 
+    // Invalidate any rolling summary covering the regenerated message or subsequent turns
+    const affectedIds = activeConversation.messages.slice(msgIndex).map((m) => m.id);
+    void invalidateSummaryForMessages(
+      activeConversation.id,
+      affectedIds,
+      "Message was regenerated"
+    ).catch(() => {});
+    void contextStore.deleteEmbeddingsByMessageIds(activeConversation.id, affectedIds).catch(() => {});
+
     executeChatRequest(
       activeConversation.id,
       historyMessages,
@@ -1243,6 +1857,15 @@ export default function App() {
       )
     );
 
+    // Invalidate any rolling summary covering the edited message or subsequent turns
+    const affectedIds = activeConversation.messages.slice(msgIndex).map((m) => m.id);
+    void invalidateSummaryForMessages(
+      activeConversation.id,
+      affectedIds,
+      "Message was edited"
+    ).catch(() => {});
+    void contextStore.deleteEmbeddingsByMessageIds(activeConversation.id, affectedIds).catch(() => {});
+
     executeChatRequest(
       activeConversation.id,
       historyUpToUser,
@@ -1254,6 +1877,12 @@ export default function App() {
   // Delete Individual Message
   const handleDeleteMessage = (messageId: string) => {
     if (!activeConversation) return;
+    void invalidateSummaryForMessages(
+      activeConversation.id,
+      [messageId],
+      "Message was deleted"
+    ).catch(() => {});
+    void contextStore.deleteEmbeddingsByMessageIds(activeConversation.id, [messageId]).catch(() => {});
     setConversations((prev) =>
       prev.map((c) =>
         c.id === activeConversation.id
@@ -2134,16 +2763,60 @@ export default function App() {
     setSettings(DEFAULT_SETTINGS);
   };
 
+  // Latest finished assistant speed fallback for top-left tok/s display
+  const lastAssistantTokPerSec = useMemo(() => {
+    if (!activeConversation) return null;
+    for (let i = activeConversation.messages.length - 1; i >= 0; i--) {
+      const m = activeConversation.messages[i];
+      if (m.role === "assistant" && m.generationStats?.tokensPerSec && m.generationStats.tokensPerSec > 0) {
+        return m.generationStats.tokensPerSec;
+      }
+    }
+    return null;
+  }, [activeConversation]);
+
+  const bgBlurPx = ((backgroundSettings.blurPercent ?? DEFAULT_BACKGROUND_SETTINGS.blurPercent) / 100) * 40;
+  const bgDimAlpha = ((backgroundSettings.dimPercent ?? DEFAULT_BACKGROUND_SETTINGS.dimPercent) / 100) * 0.85;
+
   return (
     <div
-      className="flex w-full h-[100dvh] overflow-hidden bg-[var(--bg-primary,#131418)] text-[var(--text-primary,#e6e9f0)] font-sans antialiased"
+      className="relative flex w-full h-[100dvh] overflow-hidden bg-[var(--canvas)] text-[var(--text)] font-sans-ui antialiased"
       style={{ height: "var(--app-height, 100dvh)", maxHeight: "var(--app-height, 100dvh)" }}
     >
+      {/* Hidden SVG refraction filter + pointer highlight tracking for Liquid Glass */}
+      <GlassFilterSvg enabled={isGlassActive} />
+
+      {/* Persistent full-viewport background wallpaper with live blur & dim */}
+      {backgroundImageUrl && (
+        <>
+          <div
+            aria-hidden="true"
+            className="fixed pointer-events-none select-none z-0"
+            style={{
+              inset: "-24px",
+              backgroundImage: `url("${backgroundImageUrl}")`,
+              backgroundSize: "cover",
+              backgroundPosition: "center",
+              filter: `blur(${bgBlurPx.toFixed(1)}px)`,
+              transform: "scale(1.06)",
+            }}
+          />
+          <div
+            aria-hidden="true"
+            className="fixed inset-0 pointer-events-none select-none z-0"
+            style={{ backgroundColor: `rgba(0, 0, 0, ${bgDimAlpha.toFixed(3)})` }}
+          />
+        </>
+      )}
+
       {/* Sidebar */}
+      <div className="relative z-20 flex shrink-0 h-full">
       <Sidebar
         conversations={conversations}
         folders={folders}
         activeConversationId={activeConversationId}
+        activeViewType={activeView.type}
+        activeChatsTab={activeView.type === "chats" ? activeView.tab : undefined}
         onSelectConversation={handleSelectConversation}
         onNewConversation={handleNewConversation}
         onDeleteConversation={handleDeleteConversation}
@@ -2161,6 +2834,7 @@ export default function App() {
         selectedModel={selectedModel}
         models={models}
         onOpenModelPicker={() => navigateToView({ type: "model-selection" })}
+        onOpenChats={(tab) => navigateToView({ type: "chats", tab: tab || "all" })}
         onOpenSettings={() => navigateToView({ type: "settings" })}
         onOpenContextExplorer={() => navigateToView({ type: "context-explorer" })}
         onOpenTroubleshooter={() => navigateToView({ type: "troubleshooter" })}
@@ -2172,12 +2846,33 @@ export default function App() {
         isMobileOpen={isMobileSidebarOpen}
         onCloseMobile={handleCloseMobileSidebar}
       />
+      </div>
 
       {/* Main Workspace Container */}
-      <div
-        className="flex-1 flex flex-col h-full min-w-0 overflow-hidden bg-[var(--bg-primary,#131418)]"
-        style={{ backgroundImage: "var(--chat-bg-image)", backgroundSize: "cover", backgroundPosition: "center" }}
-      >
+      <div className="app-workspace relative z-10 flex-1 flex flex-col h-full min-w-0 overflow-hidden bg-[var(--canvas)]">
+        {activeView.type === "chats" && (
+          <ChatsView
+            initialTab={activeView.tab || "all"}
+            conversations={conversations}
+            folders={folders}
+            activeConversationId={activeConversationId}
+            onSelectConversation={handleSelectConversation}
+            onNewConversation={handleNewConversation}
+            onDeleteConversation={handleDeleteConversation}
+            onRenameConversation={handleRenameConversation}
+            onTogglePinConversation={handleTogglePinConversation}
+            onToggleFavoriteConversation={handleToggleFavoriteConversation}
+            onToggleArchiveConversation={handleToggleArchiveConversation}
+            onDuplicateConversation={handleDuplicateConversation}
+            onCreateFolder={handleCreateFolder}
+            onRenameFolder={handleRenameFolder}
+            onDeleteFolder={handleDeleteFolder}
+            onToggleFolderCollapse={handleToggleFolderCollapse}
+            onMoveConversationToFolder={handleMoveConversationToFolder}
+            onOpenMobileSidebar={handleOpenMobileSidebar}
+            language={settings.language}
+          />
+        )}
         {activeView.type === "chat" && (
           <>
             {/* Top Header */}
@@ -2190,6 +2885,8 @@ export default function App() {
               onOpenSettings={() => navigateToView({ type: "settings" })}
               onOpenMobileSidebar={handleOpenMobileSidebar}
               language={settings.language}
+              liveMetrics={liveMetrics}
+              tokensPerSec={lastAssistantTokPerSec}
             />
 
             {/* Expandable Model Specs & Runtime Panel */}
@@ -2228,6 +2925,8 @@ export default function App() {
                   onDismissError={() => setGlobalError(null)}
                   language={settings.language}
                   onApplyImageEdit={handleApplyImageEdit}
+                  compactionMarkers={liveOverrides?.markers || []}
+                  onOpenContextPanel={() => navigateToView({ type: "context-explorer" })}
                 />
 
                 {/* Chat Input Composer at bottom */}
@@ -2237,6 +2936,7 @@ export default function App() {
                   onStopGeneration={handleStopGeneration}
                   isGenerating={isGenerating}
                   selectedModel={selectedModel}
+                  onOpenModelPicker={() => navigateToView({ type: "model-selection" })}
                   enableThinking={settings.enableThinking}
                   thinkingMode={settings.thinkingMode || "auto"}
                   onSetThinkingMode={(mode) =>
@@ -2265,22 +2965,25 @@ export default function App() {
                   draft={drafts[activeConversationId || "new"] || ""}
                   onDraftChange={handleDraftChange}
                   onOpenContextTool={(tool) => setContextToolModalState({ isOpen: true, mode: tool })}
+                  contextMeter={composerContextMeter}
+                  onOpenContextInspector={() => navigateToView({ type: "context-explorer" })}
                 />
               </>
             ) : (
-              <div className="flex-1 flex flex-col items-center justify-center px-4 sm:px-6 py-6 overflow-y-auto custom-scrollbar">
-                <div className="w-full max-w-3xl xl:max-w-4xl flex flex-col items-center my-auto animate-fadeIn">
-                  {/* Welcoming Greeting */}
+              <div className="flex-1 flex flex-col items-center justify-center px-4 sm:px-6 pb-[10vh] overflow-y-auto custom-scrollbar">
+                <div className="w-full max-w-[var(--chat-max-width)] flex flex-col items-center animate-fadeIn">
+                  {/* Centered Source Serif 4 Greeting */}
                   <EmptyState language={settings.language} />
 
-                  {/* Compact Composer Directly Below Greeting */}
-                  <div className="w-full mt-6 sm:mt-8">
+                  {/* Composer Directly Below Greeting */}
+                  <div className="w-full mt-7">
                     <ChatComposer
                       onSendMessage={handleSendMessage}
                       onDirectImageGeneration={executeDirectImageGeneration}
                       onStopGeneration={handleStopGeneration}
                       isGenerating={isGenerating}
                       selectedModel={selectedModel}
+                      onOpenModelPicker={() => navigateToView({ type: "model-selection" })}
                       enableThinking={settings.enableThinking}
                       thinkingMode={settings.thinkingMode || "auto"}
                       onSetThinkingMode={(mode) =>
@@ -2309,6 +3012,7 @@ export default function App() {
                       draft={drafts[activeConversationId || "new"] || ""}
                       onDraftChange={handleDraftChange}
                       onOpenContextTool={(tool) => setContextToolModalState({ isOpen: true, mode: tool })}
+                      className="w-full shrink-0"
                     />
                   </div>
                 </div>
@@ -2335,6 +3039,11 @@ export default function App() {
             onClearAllData={handleClearAllData}
             conversations={conversations}
             activeConversationId={activeConversationId}
+            backgroundImageUrl={backgroundImageUrl}
+            backgroundSettings={backgroundSettings}
+            onChangeBackgroundSettings={handleChangeBackgroundSettings}
+            onUploadBackgroundImage={handleUploadBackgroundImage}
+            onRemoveBackgroundImage={handleRemoveBackgroundImage}
           />
         )}
 
@@ -2406,6 +3115,19 @@ export default function App() {
             settings={settings}
             onBack={handleBack}
             language={settings.language}
+            liveBuildResult={liveBuildResult}
+            liveSummaryHistory={liveSummaryHistory}
+            liveOverrides={liveOverrides}
+            isCompactingLive={isCompactingLive}
+            onTogglePinMessage={handleTogglePinMessage}
+            onToggleExcludeMessage={handleToggleExcludeMessage}
+            onJumpToMessage={handleJumpToMessage}
+            onSaveSummaryEdit={handleSaveSummaryEdit}
+            onRestoreSummaryVersion={handleRestoreSummaryVersion}
+            onCompactNow={handleCompactNow}
+            onCancelCompaction={handleCancelCompaction}
+            onSaveConversationSettings={handleSaveConversationContextSettings}
+            onNewChatWithSummary={handleNewChatWithSummary}
           />
         )}
       </div>
@@ -2415,6 +3137,7 @@ export default function App() {
         isOpen={isDebugOpen}
         onClose={() => setIsDebugOpen(false)}
         debugInfo={lastDebugInfo}
+        language={settings.language}
       />
 
       <QuickCommandPalette
@@ -2426,6 +3149,7 @@ export default function App() {
         onSelectModel={handleSelectModel}
         onNewConversation={handleNewConversation}
         onOpenContextExplorer={() => navigateToView({ type: "context-explorer" })}
+        language={settings.language}
       />
 
       {/* Context & Memory Tools Modal (+ Menu Tools) */}
@@ -2438,6 +3162,7 @@ export default function App() {
         onInsertText={handleInsertContextText}
         onSwitchConversation={handleSelectConversation}
         onOpenContextExplorer={() => navigateToView({ type: "context-explorer" })}
+        activeContextReport={liveBuildResult?.report || null}
         language={settings.language}
       />
     </div>

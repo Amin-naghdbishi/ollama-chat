@@ -5,16 +5,20 @@ import {
   UnifiedModel,
   AppSettings,
 } from "../types";
+import { isContextOverflowErrorMessage } from "../lib/context/budget";
+import { formatAttachmentBlock } from "../lib/context/tokens";
 
 export class OpenAiApiError extends Error {
   status?: number;
   details?: string;
+  isContextOverflow?: boolean;
 
-  constructor(message: string, status?: number, details?: string) {
+  constructor(message: string, status?: number, details?: string, isContextOverflow = false) {
     super(message);
     this.name = "OpenAiApiError";
     this.status = status;
     this.details = details;
+    this.isContextOverflow = isContextOverflow;
   }
 }
 
@@ -195,6 +199,8 @@ export const OpenAiApi = {
     model,
     messages,
     systemPrompt,
+    maxTokens,
+    numCtx,
     signal,
     onChunk,
     onDebugInfo,
@@ -205,6 +211,8 @@ export const OpenAiApi = {
     model: string;
     messages: ChatMessage[];
     systemPrompt?: string;
+    maxTokens?: number;
+    numCtx?: number;
     signal?: AbortSignal;
     onChunk: (chunkText: string, thinkingText?: string) => void;
     onDebugInfo?: (debug: any) => void;
@@ -228,10 +236,8 @@ export const OpenAiApi = {
 
       let textContent = msg.content;
       if (textFiles.length > 0) {
-        const fileBlock = textFiles
-          .map((f) => `--- File: ${f.name} ---\n${f.textContent}\n--- End File ---`)
-          .join("\n\n");
-        textContent = `${textContent}\n\n${fileBlock}`;
+        const fileBlock = textFiles.map(formatAttachmentBlock).join("\n\n");
+        textContent = textContent ? `${textContent}\n\n${fileBlock}` : fileBlock;
       }
 
       if (imageAttachments.length > 0) {
@@ -258,19 +264,30 @@ export const OpenAiApi = {
       }
     }
 
+    const effectiveMaxTokens =
+      typeof maxTokens === "number" && maxTokens > 0
+        ? Math.floor(maxTokens)
+        : numCtx
+        ? Math.min(2048, Math.floor(numCtx * 0.25))
+        : settings.numCtx
+        ? Math.min(settings.numCtx, 4096)
+        : 2048;
+
     const payload: any = {
       model,
       messages: formattedMessages,
       stream: true,
       temperature: settings.temperature,
       top_p: settings.topP,
-      max_tokens: settings.numCtx ? Math.min(settings.numCtx, 8192) : 4096,
+      max_tokens: effectiveMaxTokens,
     };
 
     onDebugInfo?.({
       url,
       provider: provider.name,
       model,
+      numCtx,
+      numPredict: effectiveMaxTokens,
       payload,
       timestamp: Date.now(),
     });
@@ -292,7 +309,15 @@ export const OpenAiApi = {
       } catch {
         if (errText) parsedErr = errText;
       }
-      throw new OpenAiApiError(`Provider Error (${response.status}): ${parsedErr}`, response.status, parsedErr);
+      const isOverflow = isContextOverflowErrorMessage(parsedErr);
+      throw new OpenAiApiError(
+        isOverflow
+          ? `اندازه درخواست از سقف کانتکست مدل در سرویس‌دهنده (${provider.name}) بیشتر است. لطفاً تاریخچه را فشرده کنید یا پیوست‌ها را کاهش دهید.`
+          : `Provider Error (${response.status}): ${parsedErr}`,
+        response.status,
+        parsedErr,
+        isOverflow
+      );
     }
 
     if (!response.body) {

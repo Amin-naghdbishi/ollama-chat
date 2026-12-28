@@ -1,25 +1,22 @@
 import { ChatMessage, FileAttachment } from "../types";
+import {
+  estimateTextTokens as estimateScriptAwareTokens,
+  estimateAttachmentTokens as estimateContextAttachmentTokens,
+  estimateTotalPromptTokens as estimateContextTotalPromptTokens,
+} from "./context/tokens";
 
 /**
- * Estimates token count for text using a standard heuristic (~4 chars per token).
+ * Estimates token count for text using the script-aware conservative estimator.
  */
 export function estimateTextTokens(text: string): number {
-  if (!text) return 0;
-  return Math.ceil(text.length / 3.8);
+  return estimateScriptAwareTokens(text);
 }
 
 /**
  * Estimates token count for an attachment (image vs text/code file).
  */
 export function estimateAttachmentTokens(attachment: FileAttachment): number {
-  if (attachment.isImage) {
-    // Standard vision model patch allocation (e.g. Qwen2/3-VL or LLaVA allocates ~800-1100 tokens per resized image)
-    return 950;
-  }
-  if (attachment.textContent) {
-    return estimateTextTokens(attachment.textContent);
-  }
-  return 0;
+  return estimateContextAttachmentTokens(attachment);
 }
 
 /**
@@ -29,22 +26,7 @@ export function estimateTotalPromptTokens(
   messages: ChatMessage[],
   systemPrompt?: string
 ): number {
-  let total = 0;
-
-  if (systemPrompt) {
-    total += estimateTextTokens(systemPrompt) + 10;
-  }
-
-  for (const msg of messages) {
-    total += estimateTextTokens(msg.content) + 8; // Message wrapper overhead
-    if (msg.attachments) {
-      for (const att of msg.attachments) {
-        total += estimateAttachmentTokens(att);
-      }
-    }
-  }
-
-  return Math.ceil(total);
+  return estimateContextTotalPromptTokens(messages, systemPrompt);
 }
 
 /**

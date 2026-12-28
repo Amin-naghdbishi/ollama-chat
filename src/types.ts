@@ -211,6 +211,17 @@ export interface GlassThemeConfig {
   chatBackgroundImage?: string; // Persistent local dataUrl or URL reference
 }
 
+export interface CustomThemePreset {
+  id: string;
+  name: string;
+  backgroundColor: string; // Canvas / main background
+  surfaceColor: string;    // Sidebar, cards, composer
+  accentColor: string;     // Brand accent & primary buttons
+  isGlass: boolean;        // Liquid Glass toggle (on/off)
+  createdAt: number;
+  updatedAt: number;
+}
+
 export interface ChatMessage {
   id: string;
   role: MessageRole;
@@ -261,6 +272,7 @@ export interface Conversation {
   isArchived?: boolean;
   folderId?: string;
   tags?: string[];
+  contextSettings?: import("./lib/context/types").ConversationContextSettings;
 }
 
 export interface OllamaModelDetails {
@@ -290,6 +302,7 @@ export interface OllamaModelShowInfo {
   template?: string;
   details?: OllamaModelDetails;
   system?: string;
+  model_info?: Record<string, any>;
 }
 
 export interface OllamaChatOptions {
@@ -297,9 +310,11 @@ export interface OllamaChatOptions {
   top_p?: number;
   top_k?: number;
   num_ctx?: number;
+  num_predict?: number;
   repeat_penalty?: number;
   stop?: string[];
   think?: boolean; // Thinking flag for reasoning models
+  shift?: boolean;
 }
 
 export interface OllamaChatRequest {
@@ -310,6 +325,7 @@ export interface OllamaChatRequest {
     images?: string[]; // Array of base64 strings
   }>;
   stream?: boolean;
+  truncate?: boolean;
   options?: OllamaChatOptions;
 }
 
@@ -430,6 +446,10 @@ export interface AppSettings {
   comfyUiEndpoint?: string; // Default: "http://127.0.0.1:8188"
   selectedImageModel?: string | null; // Selected ComfyUI checkpoint
   imagePromptInstructions?: string; // Configurable image-intent & prompt synthesis instructions
+  contextOutputReserve?: number;
+  contextTriggerPercent?: number;
+  contextTargetPercent?: number;
+  contextPreserveRecentTurns?: number;
 }
 
 export interface ModelCapabilityInfo {

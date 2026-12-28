@@ -12,7 +12,7 @@ import {
 import { ChatComposer } from "./ChatComposer";
 import { FileAttachment, ImageVersion, ImageVersionHistory } from "../types";
 import { mediaService } from "../services/mediaService";
-import { Language, getTranslation } from "../lib/i18n";
+import { Language } from "../lib/i18n";
 
 interface ImageViewerModalProps {
   imageUrl: string;
@@ -50,15 +50,21 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
   selectedModel,
   language = "en",
 }) => {
-  const t = (key: Parameters<typeof getTranslation>[1]) => getTranslation(language, key);
-
+  const isFa = language === "fa";
   // Version History State
-  const [versionHistory, setVersionHistory] = useState<ImageVersionHistory>(() =>
-    mediaService.initHistoryIfNeeded(rootImageId, initialImageUrl, title || "Original visual")
+  const [versionHistory, setVersionHistory] = useState<ImageVersionHistory>(
+    () =>
+      mediaService.initHistoryIfNeeded(
+        rootImageId,
+        initialImageUrl,
+        title || (language === "fa" ? "تصویر اصلی" : "Original visual")
+      )
   );
 
   const currentVersion: ImageVersion =
-    versionHistory.versions.find((v) => v.id === versionHistory.currentVersionId) ||
+    versionHistory.versions.find(
+      (v) => v.id === versionHistory.currentVersionId
+    ) ||
     versionHistory.versions[versionHistory.versions.length - 1] || {
       id: "v1",
       versionNumber: 1,
@@ -90,8 +96,10 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
   }, [onClose]);
 
   // Pan & Zoom controls
-  const handleZoomIn = () => setZoom((prev) => Math.min(5, +(prev * 1.25).toFixed(2)));
-  const handleZoomOut = () => setZoom((prev) => Math.max(0.25, +(prev / 1.25).toFixed(2)));
+  const handleZoomIn = () =>
+    setZoom((prev) => Math.min(5, +(prev * 1.25).toFixed(2)));
+  const handleZoomOut = () =>
+    setZoom((prev) => Math.max(0.25, +(prev / 1.25).toFixed(2)));
   const handleResetZoom = () => {
     setZoom(1);
     setPan({ x: 0, y: 0 });
@@ -173,102 +181,112 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
     }
   };
 
+  const progressPercent =
+    editingProgress?.percent ??
+    (editingProgress && editingProgress.totalSteps > 0
+      ? Math.round((editingProgress.step / editingProgress.totalSteps) * 100)
+      : 45);
+
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/95 backdrop-blur-md flex flex-col justify-between select-none animate-fadeIn overflow-hidden"
+      className="fixed inset-0 z-50 bg-black/92 flex flex-col justify-between select-none animate-fadeIn overflow-hidden"
       onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label={title || "Image Viewer"}
     >
-      {/* ====================================================================
-          TOP TOOLBAR: Title & Compact Controls (Zoom, Rotate, Reset, Download, Close)
-         ==================================================================== */}
+      {/* Top Toolbar */}
       <div
-        className="w-full px-4 py-2.5 flex items-center justify-between bg-black/70 backdrop-blur-md border-b border-white/10 z-20 shrink-0"
+        className="w-full px-4 py-2.5 flex items-center justify-between bg-black/60 border-b border-white/10 z-20 shrink-0"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center gap-2 text-xs font-mono text-neutral-300 truncate max-w-sm sm:max-w-md">
-          <span className="font-semibold text-white">
-            {title || "Image Viewer"}
+        <div className="flex items-center gap-2 text-[13px] text-white/90 truncate max-w-sm sm:max-w-md">
+          <span dir="auto" className="font-medium truncate">
+            {title || (isFa ? "نمایشگر تصویر" : "Image Viewer")}
           </span>
-          <span className="text-[11px] px-1.5 py-0.5 rounded bg-neutral-800 text-neutral-300 border border-neutral-700">
+          <span className="text-[11px] font-mono text-white/60 shrink-0">
             v{currentVersion.versionNumber}
           </span>
         </div>
 
-        {/* Compact Top-Right Controls */}
-        <div className="flex items-center gap-1.5 sm:gap-2">
-          <div className="flex items-center gap-1 bg-neutral-900/90 border border-neutral-700/60 rounded-xl p-1 shadow-lg">
+        <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-0.5 bg-white/6 border border-white/12 rounded-[var(--radius-control)] p-0.5">
             <button
               type="button"
               onClick={handleZoomOut}
-              className="p-1.5 rounded-lg text-neutral-300 hover:text-white hover:bg-neutral-800 transition-colors cursor-pointer"
-              title="Zoom Out (-)"
+              className="p-1.5 rounded-[var(--radius-control)] text-white/75 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+              title={isFa ? "کوچک‌نمایی (-)" : "Zoom out (-)"}
+              aria-label={isFa ? "کوچک‌نمایی" : "Zoom out"}
             >
-              <ZoomOut className="w-4 h-4" />
+              <ZoomOut className="w-4 h-4" strokeWidth={1.6} />
             </button>
 
-            <span className="font-mono text-xs px-2 text-neutral-200 min-w-[50px] text-center select-none">
+            <span className="font-mono text-[11.5px] px-2 text-white/85 min-w-[48px] text-center tabular-nums">
               {Math.round(zoom * 100)}%
             </span>
 
             <button
               type="button"
               onClick={handleZoomIn}
-              className="p-1.5 rounded-lg text-neutral-300 hover:text-white hover:bg-neutral-800 transition-colors cursor-pointer"
-              title="Zoom In (+)"
+              className="p-1.5 rounded-[var(--radius-control)] text-white/75 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+              title={isFa ? "بزرگ‌نمایی (+)" : "Zoom in (+)"}
+              aria-label={isFa ? "بزرگ‌نمایی" : "Zoom in"}
             >
-              <ZoomIn className="w-4 h-4" />
+              <ZoomIn className="w-4 h-4" strokeWidth={1.6} />
             </button>
 
-            <div className="h-4 w-px bg-neutral-700/60 mx-0.5" />
+            <div className="h-4 w-px bg-white/15 mx-0.5" />
 
             <button
               type="button"
               onClick={handleRotate}
-              className="p-1.5 rounded-lg text-neutral-300 hover:text-white hover:bg-neutral-800 transition-colors cursor-pointer"
-              title="Rotate 90°"
+              className="p-1.5 rounded-[var(--radius-control)] text-white/75 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+              title={isFa ? "چرخش ۹۰ درجه" : "Rotate 90°"}
+              aria-label={isFa ? "چرخش ۹۰ درجه" : "Rotate 90 degrees"}
             >
-              <RotateCw className="w-4 h-4" />
+              <RotateCw className="w-4 h-4" strokeWidth={1.6} />
             </button>
 
             <button
               type="button"
               onClick={handleResetZoom}
-              className="p-1.5 rounded-lg text-neutral-300 hover:text-white hover:bg-neutral-800 transition-colors cursor-pointer"
-              title="Reset Zoom & Pan"
+              className="p-1.5 rounded-[var(--radius-control)] text-white/75 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+              title={isFa ? "بازنشانی بزرگ‌نمایی" : "Reset zoom & pan"}
+              aria-label={isFa ? "بازنشانی بزرگ‌نمایی" : "Reset zoom and pan"}
             >
-              <RotateCcw className="w-4 h-4" />
+              <RotateCcw className="w-4 h-4" strokeWidth={1.6} />
             </button>
 
             <button
               type="button"
               onClick={handleDownloadImage}
-              className="p-1.5 rounded-lg text-neutral-300 hover:text-white hover:bg-neutral-800 transition-colors cursor-pointer"
-              title="Download Image"
+              className="p-1.5 rounded-[var(--radius-control)] text-white/75 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+              title={isFa ? "دانلود تصویر" : "Download image"}
+              aria-label={isFa ? "دانلود تصویر" : "Download image"}
             >
-              <Download className="w-4 h-4" />
+              <Download className="w-4 h-4" strokeWidth={1.6} />
             </button>
           </div>
 
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-xl bg-neutral-900/90 hover:bg-neutral-800 text-neutral-300 hover:text-white border border-neutral-700/60 transition-colors cursor-pointer shadow-lg"
-            title="Close (Esc)"
+            className="p-2 rounded-[var(--radius-control)] bg-white/6 hover:bg-white/12 text-white/80 hover:text-white border border-white/12 transition-colors cursor-pointer"
+            title={isFa ? "بستن (Esc)" : "Close (Esc)"}
+            aria-label={isFa ? "بستن نمایشگر تصویر" : "Close image viewer"}
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" strokeWidth={1.6} />
           </button>
         </div>
       </div>
 
-      {/* ====================================================================
-          UPPER-LEFT CORNER: Vertical Image Version Strip
-         ==================================================================== */}
+      {/* Upper-Left Vertical Version Strip */}
       <div
-        className="absolute top-16 left-4 z-30 flex flex-col gap-1.5 max-h-[calc(100vh-220px)] overflow-y-auto p-1.5 rounded-2xl bg-black/70 backdrop-blur-md border border-white/10 shadow-2xl select-none custom-scrollbar"
+        className="absolute top-16 left-4 z-30 flex flex-col gap-1.5 max-h-[calc(100vh-220px)] overflow-y-auto p-1.5 rounded-[var(--radius-card)] bg-black/70 border border-white/12 select-none custom-scrollbar"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center gap-1.5 px-1.5 py-1 text-[10px] font-mono uppercase tracking-wider text-neutral-400 border-b border-white/10">
-          <History className="w-3 h-3 text-neutral-300" />
+        <div className="flex items-center gap-1.5 px-1 py-1 text-[10.5px] font-mono text-white/60 border-b border-white/10">
+          <History className="w-3 h-3" strokeWidth={1.6} />
           <span>v({versionHistory.versions.length})</span>
         </div>
 
@@ -284,21 +302,23 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
                   const updated = mediaService.getVersionHistory(rootImageId);
                   if (updated) setVersionHistory(updated);
                 }}
-                className={`relative group rounded-xl overflow-hidden cursor-pointer transition-all duration-150 flex items-center justify-center shrink-0 ${
+                className={`relative rounded-[var(--radius-control)] overflow-hidden cursor-pointer transition-all duration-150 flex items-center justify-center shrink-0 ${
                   isActive
-                    ? "ring-2 ring-white border-2 border-white shadow-lg scale-105"
-                    : "border border-white/20 hover:border-white/60 opacity-75 hover:opacity-100 hover:scale-102"
+                    ? "ring-2 ring-[var(--accent)] border border-[var(--accent)]"
+                    : "border border-white/20 hover:border-white/50 opacity-75 hover:opacity-100"
                 }`}
                 title={ver.editInstruction || `Version ${ver.versionNumber}`}
               >
                 <img
                   src={ver.imageUrl}
                   alt={`Version ${ver.versionNumber}`}
-                  className="w-12 h-12 object-cover rounded-lg"
+                  className="w-12 h-12 object-cover"
                 />
                 <span
-                  className={`absolute bottom-0.5 right-0.5 px-1 py-0.2 rounded text-[9px] font-mono font-bold ${
-                    isActive ? "bg-white text-black" : "bg-black/75 text-white"
+                  className={`absolute bottom-0.5 right-0.5 px-1 rounded text-[9px] font-mono font-medium ${
+                    isActive
+                      ? "bg-[var(--accent)] text-[var(--accent-ink)]"
+                      : "bg-black/75 text-white/90"
                   }`}
                 >
                   v{ver.versionNumber}
@@ -309,9 +329,7 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
         </div>
       </div>
 
-      {/* ====================================================================
-          MAIN IMAGE CANVAS STAGE
-         ==================================================================== */}
+      {/* Main Image Stage */}
       <div
         className="flex-1 w-full flex items-center justify-center overflow-hidden relative"
         onWheel={handleWheel}
@@ -332,7 +350,7 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
             src={activeImageUrl}
             alt="Full size preview"
             draggable={false}
-            className="max-h-[75vh] max-w-[85vw] object-contain rounded-xl shadow-2xl pointer-events-none select-none border border-white/10"
+            className="max-h-[75vh] max-w-[85vw] object-contain rounded-[var(--radius-card)] pointer-events-none select-none border border-white/10"
           />
         </div>
       </div>
@@ -340,60 +358,55 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
       {/* Error Banner */}
       {errorMessage && (
         <div
-          className="mx-auto mb-2 px-4 py-2 rounded-xl bg-rose-950/80 border border-rose-800 text-rose-300 text-xs flex items-center gap-2 max-w-lg z-20 shadow-lg animate-fadeIn"
+          className="mx-auto mb-2 px-4 py-2 rounded-[var(--radius-control)] bg-[var(--danger-soft)] border border-[var(--danger)]/40 text-[var(--danger)] text-[12.5px] flex items-center gap-2 max-w-lg z-20 animate-fadeIn"
           onClick={(e) => e.stopPropagation()}
         >
-          <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
-          <span className="truncate">{errorMessage}</span>
+          <AlertCircle className="w-4 h-4 shrink-0" strokeWidth={1.6} />
+          <span dir="auto" className="truncate">
+            {errorMessage}
+          </span>
           <button
             type="button"
             onClick={() => setErrorMessage(null)}
-            className="p-1 hover:text-white ml-auto"
+            className="p-0.5 hover:opacity-80 ms-auto cursor-pointer"
+            aria-label="Dismiss error"
           >
-            <X className="w-3.5 h-3.5" />
+            <X className="w-3.5 h-3.5" strokeWidth={1.6} />
           </button>
         </div>
       )}
 
-      {/* Real-time Progress Bar if generating */}
+      {/* Progress Indicator */}
       {isEditingGenerating && (
         <div
-          className="mx-auto mb-2 w-full max-w-xl px-4 py-2 rounded-xl bg-neutral-900/90 border border-neutral-700 text-xs text-neutral-300 flex flex-col gap-1.5 z-20 shadow-lg animate-fadeIn"
+          className="mx-auto mb-2 w-full max-w-xl px-4 py-2.5 rounded-[var(--radius-control)] bg-[var(--surface-raised)] border border-[var(--border)] text-[12px] text-[var(--text-2)] flex flex-col gap-1.5 z-20 animate-fadeIn"
           onClick={(e) => e.stopPropagation()}
         >
-          <div className="flex items-center justify-between text-[11px] font-mono">
-            <span>Applying image edits...</span>
+          <div className="flex items-center justify-between font-mono text-[11.5px]">
+            <span>{isFa ? "در حال اعمال ویرایش روی تصویر..." : "Applying image edits..."}</span>
             {editingProgress && (
               <span>
-                Step {editingProgress.step} / {editingProgress.totalSteps}{" "}
-                {editingProgress.percent ? `(${editingProgress.percent}%)` : ""}
+                {isFa ? "گام" : "Step"} {editingProgress.step} / {editingProgress.totalSteps}
+                {editingProgress.percent ? ` (${editingProgress.percent}%)` : ""}
               </span>
             )}
           </div>
-          <div className="w-full h-1.5 bg-neutral-800 rounded-full overflow-hidden">
+          <div className="w-full h-1 bg-[var(--surface-active)] rounded-full overflow-hidden">
             <div
-              className="h-full bg-gradient-to-r from-violet-500 to-indigo-500 transition-all duration-300"
-              style={{
-                width: `${
-                  editingProgress?.percent ??
-                  (editingProgress && editingProgress.totalSteps > 0
-                    ? Math.round((editingProgress.step / editingProgress.totalSteps) * 100)
-                    : 45)
-                }%`,
-              }}
+              className="h-full bg-[var(--accent)] transition-all duration-300"
+              style={{ width: `${progressPercent}%` }}
             />
           </div>
         </div>
       )}
 
-      {/* ====================================================================
-          CRITICAL UI REQUIREMENT: REUSE THE MAIN CHAT COMPOSER EXACTLY
-          The ONLY placeholder text must be: "Describe edits..."
-          Moved upward closer to the image, no 5-tool toolbar.
-         ==================================================================== */}
-      <div className="w-full shrink-0 z-20 pt-1 pb-3" onClick={(e) => e.stopPropagation()}>
+      {/* Reused Chat Composer */}
+      <div
+        className="w-full shrink-0 z-20 pt-1 pb-3"
+        onClick={(e) => e.stopPropagation()}
+      >
         <ChatComposer
-          placeholder="Describe edits..."
+          placeholder={isFa ? "ویرایش مورد نظر را توضیح دهید..." : "Describe edits..."}
           onSendMessage={handleComposerSendEdit}
           onStopGeneration={onStopEditingGeneration || (() => {})}
           isGenerating={isEditingGenerating}

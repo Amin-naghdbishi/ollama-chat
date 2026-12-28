@@ -9,16 +9,36 @@ import {
   ModelCapabilityInfo,
   ModelTestResult,
 } from "../types";
+import {
+  extractModelMaxContext,
+  isContextOverflowErrorMessage,
+  supportsStrictContextFlags,
+} from "../lib/context/budget";
+import { formatAttachmentBlock } from "../lib/context/tokens";
 
 export class OllamaApiError extends Error {
   status?: number;
   details?: string;
+  isContextOverflow?: boolean;
 
-  constructor(message: string, status?: number, details?: string) {
+  constructor(message: string, status?: number, details?: string, isContextOverflow = false) {
     super(message);
     this.name = "OllamaApiError";
     this.status = status;
     this.details = details;
+    this.isContextOverflow = isContextOverflow;
+  }
+}
+
+const modelMaxContextCache = new Map<string, number>();
+
+export function getCachedModelMaxContext(modelName: string): number | undefined {
+  return modelMaxContextCache.get(modelName);
+}
+
+export function setCachedModelMaxContext(modelName: string, maxCtx: number): void {
+  if (Number.isFinite(maxCtx) && maxCtx >= 512) {
+    modelMaxContextCache.set(modelName, Math.floor(maxCtx));
   }
 }
 
@@ -137,13 +157,8 @@ export function detectModelCapabilities(
     supportsThinking = "unsupported";
   }
 
-  // Context length detection
-  let contextLength = 4096;
-  const ctxMatch =
-    paramsLower.match(/num_ctx\s+(\d+)/) || modelfileLower.match(/num_ctx\s+(\d+)/);
-  if (ctxMatch && ctxMatch[1]) {
-    contextLength = parseInt(ctxMatch[1], 10);
-  }
+  // Context length detection (prefers /api/show model_info *.context_length)
+  const contextLength = extractModelMaxContext(showInfo, modelObj) ?? 4096;
 
   const family =
     modelObj?.details?.family ||
@@ -306,7 +321,12 @@ export const OllamaApi = {
       });
 
       if (!res.ok) return null;
-      return (await res.json()) as OllamaModelShowInfo;
+      const info = (await res.json()) as OllamaModelShowInfo;
+      const maxCtx = extractModelMaxContext(info);
+      if (maxCtx) {
+        modelMaxContextCache.set(modelName, maxCtx);
+      }
+      return info;
     } catch {
       return null;
     }
@@ -320,6 +340,10 @@ export const OllamaApi = {
     model,
     messages,
     systemPrompt,
+    numCtx,
+    numPredict,
+    ollamaVersion,
+    skipSystemPromptResolution,
     signal,
     onChunk,
     onDebugInfo,
@@ -330,6 +354,10 @@ export const OllamaApi = {
     model: string;
     messages: ChatMessage[];
     systemPrompt?: string;
+    numCtx?: number;
+    numPredict?: number;
+    ollamaVersion?: string;
+    skipSystemPromptResolution?: boolean;
     signal?: AbortSignal;
     onChunk: (chunkText: string, thinkingText?: string) => void;
     onDebugInfo?: (debug: {
@@ -337,6 +365,8 @@ export const OllamaApi = {
       model: string;
       enableThinking: boolean;
       numCtx: number;
+      numPredict?: number;
+      strictContextFlags?: boolean;
       payload: any;
       timestamp: number;
     }) => void;
@@ -356,9 +386,9 @@ export const OllamaApi = {
     // Format messages for Ollama payload
     const ollamaMessages: OllamaChatRequest["messages"] = [];
 
-    // System prompt resolution
+    // System prompt resolution (skip re-resolving when caller already used buildContext)
     let effectivePrompt = systemPrompt;
-    if (effectivePrompt === undefined) {
+    if (!skipSystemPromptResolution && effectivePrompt === undefined) {
       effectivePrompt = getEffectiveSystemPrompt(settings, model).prompt;
     }
 
@@ -369,18 +399,15 @@ export const OllamaApi = {
       });
     }
 
-    // Process message history
+    // Process message history using the exact same attachment block formatter as tokens.ts
     for (const msg of messages) {
       let content = msg.content;
 
-      // Handle non-image text attachments by appending them as document context
       if (msg.attachments && msg.attachments.length > 0) {
         const textFiles = msg.attachments.filter((a) => !a.isImage && a.textContent);
         if (textFiles.length > 0) {
-          const formattedFiles = textFiles
-            .map((f) => `--- File: ${f.name} ---\n${f.textContent}\n--- End File ---`)
-            .join("\n\n");
-          content = `${content}\n\n${formattedFiles}`;
+          const formattedFiles = textFiles.map(formatAttachmentBlock).join("\n\n");
+          content = content ? `${content}\n\n${formattedFiles}` : formattedFiles;
         }
       }
 
@@ -408,15 +435,21 @@ export const OllamaApi = {
       isThinkingEnabled = false;
     }
 
+    const effectiveNumCtx = numCtx || settings.numCtx || 4096;
+    const strictFlags = supportsStrictContextFlags(ollamaVersion);
+
     const payload: any = {
       model,
       messages: ollamaMessages,
       stream: true,
       think: isThinkingEnabled,
+      ...(strictFlags ? { truncate: false } : {}),
       options: {
         temperature: settings.temperature,
         top_p: settings.topP,
-        num_ctx: settings.numCtx,
+        num_ctx: effectiveNumCtx,
+        ...(typeof numPredict === "number" && numPredict > 0 ? { num_predict: Math.floor(numPredict) } : {}),
+        ...(strictFlags ? { shift: false } : {}),
         think: isThinkingEnabled,
         reasoning: isThinkingEnabled,
       },
@@ -431,7 +464,9 @@ export const OllamaApi = {
       url,
       model,
       enableThinking: isThinkingEnabled,
-      numCtx: settings.numCtx,
+      numCtx: effectiveNumCtx,
+      numPredict: typeof numPredict === "number" && numPredict > 0 ? Math.floor(numPredict) : undefined,
+      strictContextFlags: strictFlags,
       payload,
       timestamp: Date.now(),
     });
@@ -464,11 +499,12 @@ export const OllamaApi = {
       }
 
       // Intercept context limit error
-      if (parsedErr.includes("exceeds") && parsedErr.includes("context size")) {
+      if (isContextOverflowErrorMessage(parsedErr)) {
         throw new OllamaApiError(
-          `Request exceeds model context size limit (${settings.numCtx} tokens).\n\nTry:\n• Increasing Context Size in Settings\n• Starting a new chat session\n• Removing large file/image attachments`,
+          `اندازه درخواست از سقف کانتکست مدل (${effectiveNumCtx} توکن) بیشتر است. می‌توانید کانتکست را افزایش دهید، پیام‌های قدیمی را فشرده کنید یا پیوست‌های بزرگ را حذف کنید.`,
           response.status,
-          parsedErr
+          parsedErr,
+          true
         );
       }
 

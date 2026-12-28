@@ -38,16 +38,16 @@ async function runTests() {
   assert(headerTsx.includes("bg-transparent"), "Header must have transparent background (no background strip)");
   assert(headerTsx.includes("border-0"), "Header must have border-0 (no border bar)");
 
-  // Verify Model Specs button is chevron only (no text label)
+  // Verify Model Specs chevron button is removed and subtle tok/s speed indicator is present
   assert(!headerTsx.includes("t(\"modelSpecs\")"), "Model Specs button must have no visible text label");
-  assert(headerTsx.includes("ChevronDown"), "Model Specs button must display a downward chevron icon");
-  assert(headerTsx.includes("rotate-180"), "Model Specs chevron must rotate 180deg upward when expanded");
+  assert(!headerTsx.includes("ChevronDown"), "Model Specs chevron button must be removed from Header");
+  assert(headerTsx.includes("tok/s"), "Header must display subtle tok/s model speed indicator");
 
   // Verify Mobile Header controls
   assert(headerTsx.includes("Menu"), "Mobile layout must include hamburger Menu icon button");
   assert(headerTsx.includes("Settings"), "Mobile layout must include Settings icon button in top header");
   assert(headerTsx.includes("md:hidden"), "Mobile-specific header buttons must be hidden on desktop");
-  console.log("✓ [PASS] Desktop header has no borders/backgrounds and only 2 controls (model name + chevron); Mobile header has hamburger + settings");
+  console.log("✓ [PASS] Desktop header has no borders/backgrounds, chevron removed, subtle tok/s speed displayed; Mobile header has hamburger + settings");
 
   // 3. Mobile Layout: Persistent Sidebar removal and Drawer Overlay
   console.log("Testing Mobile Sidebar Drawer implementation...");

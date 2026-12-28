@@ -678,6 +678,10 @@ export const ProviderService = {
     modelId,
     messages,
     systemPrompt,
+    numCtx,
+    numPredict,
+    ollamaVersion,
+    skipSystemPromptResolution,
     signal,
     onChunk,
     onDebugInfo,
@@ -688,6 +692,10 @@ export const ProviderService = {
     modelId: string; // Either "providerId::rawModelName" or raw "modelName"
     messages: ChatMessage[];
     systemPrompt?: string;
+    numCtx?: number;
+    numPredict?: number;
+    ollamaVersion?: string;
+    skipSystemPromptResolution?: boolean;
     signal?: AbortSignal;
     onChunk: (chunkText: string, thinkingText?: string) => void;
     onDebugInfo?: (debug: any) => void;
@@ -725,6 +733,10 @@ export const ProviderService = {
         model: rawModelName,
         messages,
         systemPrompt,
+        numCtx,
+        numPredict,
+        ollamaVersion,
+        skipSystemPromptResolution,
         signal,
         onChunk,
         onDebugInfo,
@@ -738,6 +750,8 @@ export const ProviderService = {
         model: rawModelName,
         messages,
         systemPrompt,
+        maxTokens: numPredict,
+        numCtx,
         signal,
         onChunk,
         onDebugInfo,

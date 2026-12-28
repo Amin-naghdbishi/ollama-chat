@@ -1,14 +1,7 @@
 import React, { useState, useEffect } from "react";
-import {
-  Search,
-  MessageSquare,
-  Cpu,
-  Plus,
-  X,
-  Command,
-  Brain,
-} from "lucide-react";
+import { Search, MessageSquare, Cpu, Plus, X, Brain } from "lucide-react";
 import { Conversation, OllamaModel } from "../types";
+import { Language } from "../lib/i18n";
 
 interface QuickCommandPaletteProps {
   isOpen: boolean;
@@ -19,6 +12,7 @@ interface QuickCommandPaletteProps {
   onSelectModel: (modelName: string) => void;
   onNewConversation: () => void;
   onOpenContextExplorer?: () => void;
+  language?: Language;
 }
 
 export const QuickCommandPalette: React.FC<QuickCommandPaletteProps> = ({
@@ -30,7 +24,9 @@ export const QuickCommandPalette: React.FC<QuickCommandPaletteProps> = ({
   onSelectModel,
   onNewConversation,
   onOpenContextExplorer,
+  language = "en",
 }) => {
+  const isFa = language === "fa";
   const [query, setQuery] = useState("");
 
   useEffect(() => {
@@ -38,9 +34,6 @@ export const QuickCommandPalette: React.FC<QuickCommandPaletteProps> = ({
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         if (isOpen) onClose();
-        else {
-          /* Triggered by parent */
-        }
       }
       if (e.key === "Escape" && isOpen) {
         onClose();
@@ -50,123 +43,191 @@ export const QuickCommandPalette: React.FC<QuickCommandPaletteProps> = ({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [isOpen, onClose]);
 
+  useEffect(() => {
+    if (isOpen) setQuery("");
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
+  const q = query.trim().toLowerCase();
   const filteredChats = conversations.filter((c) =>
-    c.title.toLowerCase().includes(query.toLowerCase())
+    c.title.toLowerCase().includes(q)
   );
-
   const filteredModels = models.filter((m) =>
-    m.name.toLowerCase().includes(query.toLowerCase())
+    m.name.toLowerCase().includes(q)
   );
+  const hasResults = filteredChats.length > 0 || filteredModels.length > 0;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-start justify-center pt-20 p-4">
-      <div className="relative w-full max-w-xl bg-[var(--bg-surface,#1f212a)] border border-[var(--border-color,#282a36)] rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[70vh] animate-scaleIn">
-        {/* Search Bar */}
-        <div className="flex items-center px-4 py-3 border-b border-[var(--border-subtle,#1e2029)] bg-[var(--bg-secondary,#191a21)]">
-          <Search className="w-4 h-4 text-[var(--text-muted,#6b7280)] mr-2.5 shrink-0" />
+    <div
+      className="fixed inset-0 z-50 bg-black/50 flex items-start justify-center pt-[14vh] p-4 animate-fadeIn"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label={isFa ? "پالت دستورات سریع" : "Quick command palette"}
+    >
+      <div
+        className="glass-surface relative w-full max-w-xl bg-[var(--surface-raised)] border border-[var(--border)] rounded-[var(--radius-card)] overflow-hidden flex flex-col max-h-[70vh] animate-scaleIn"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Search Input */}
+        <div className="flex items-center gap-2.5 px-4 py-3 border-b border-[var(--border)]">
+          <Search
+            className="w-4 h-4 text-[var(--text-3)] shrink-0"
+            strokeWidth={1.6}
+          />
           <input
             type="text"
+            dir="auto"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Type a chat title or model name..."
-            className="w-full bg-transparent text-[var(--text-primary,#e6e9f0)] placeholder-[var(--text-muted,#6b7280)] text-xs focus:outline-none"
+            placeholder={isFa ? "جستجوی چت‌ها یا مدل‌ها..." : "Search chats or models..."}
+            className="w-full bg-transparent text-[var(--text)] placeholder-[var(--text-3)] text-[14px] focus:outline-none"
             autoFocus
           />
           <button
+            type="button"
             onClick={onClose}
-            className="p-1 rounded-lg hover:bg-[var(--btn-bg,#1c1e27)] text-[var(--text-muted,#6b7280)] hover:text-[var(--text-primary,#e6e9f0)] ml-2 cursor-pointer"
+            className="p-1 rounded-[var(--radius-control)] text-[var(--text-3)] hover:text-[var(--text)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+            aria-label={isFa ? "بستن پالت دستورات" : "Close command palette"}
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" strokeWidth={1.6} />
           </button>
         </div>
 
-        {/* Results List */}
-        <div className="flex-1 overflow-y-auto p-2 space-y-3 custom-scrollbar text-xs">
-          {/* Action: New Chat */}
-          <button
-            onClick={() => {
-              onNewConversation();
-              onClose();
-            }}
-            className="w-full flex items-center gap-2.5 p-2.5 rounded-xl hover:bg-emerald-950/40 text-emerald-300 font-medium transition-colors cursor-pointer"
-          >
-            <div className="w-6 h-6 rounded-lg bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center">
-              <Plus className="w-3.5 h-3.5 text-emerald-400" />
-            </div>
-            <span>Start New Chat</span>
-          </button>
-
-          {/* Action: Context Explorer */}
-          {onOpenContextExplorer && (
+        {/* Results */}
+        <div className="flex-1 overflow-y-auto py-2 px-2 custom-scrollbar">
+          {/* Quick Actions */}
+          <div className="pb-2 mb-2 border-b border-[var(--border-subtle-token)] space-y-0.5">
             <button
+              type="button"
               onClick={() => {
-                onOpenContextExplorer();
+                onNewConversation();
                 onClose();
               }}
-              className="w-full flex items-center gap-2.5 p-2.5 rounded-xl hover:bg-indigo-950/40 text-indigo-300 font-medium transition-colors cursor-pointer"
+              className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-[var(--radius-control)] text-[13.5px] text-[var(--text)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer text-start"
             >
-              <div className="w-6 h-6 rounded-lg bg-indigo-500/20 border border-indigo-500/40 flex items-center justify-center">
-                <Brain className="w-3.5 h-3.5 text-[var(--accent-color,#818cf8)]" />
-              </div>
-              <span>Open Context Explorer & Memory Manager</span>
+              <Plus
+                className="w-4 h-4 text-[var(--text-2)] shrink-0"
+                strokeWidth={1.6}
+              />
+              <span className="font-medium">{isFa ? "چت جدید" : "Start new chat"}</span>
             </button>
-          )}
 
-          {/* Conversations Section */}
+            {onOpenContextExplorer && (
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenContextExplorer();
+                  onClose();
+                }}
+                className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-[var(--radius-control)] text-[13.5px] text-[var(--text)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer text-start"
+              >
+                <Brain
+                  className="w-4 h-4 text-[var(--text-2)] shrink-0"
+                  strokeWidth={1.6}
+                />
+                <span className="font-medium">
+                  {isFa ? "کاوشگر کانتکست و مدیریت حافظه" : "Context Explorer & Memory Manager"}
+                </span>
+              </button>
+            )}
+          </div>
+
+          {/* Conversations */}
           {filteredChats.length > 0 && (
-            <div className="space-y-1">
-              <div className="px-2 py-1 text-[10px] font-semibold text-[var(--text-muted,#6b7280)] uppercase tracking-wider">
-                Chats ({filteredChats.length})
+            <div className="mb-3">
+              <div className="px-2.5 py-1 text-[11px] font-medium text-[var(--text-3)]">
+                {isFa ? `گفتگوها (${filteredChats.length})` : `Chats (${filteredChats.length})`}
               </div>
-              {filteredChats.map((c) => (
-                <button
-                  key={c.id}
-                  onClick={() => {
-                    onSelectConversation(c.id);
-                    onClose();
-                  }}
-                  className="w-full flex items-center gap-2.5 p-2 rounded-xl text-[var(--text-secondary,#9ba3b2)] hover:bg-[var(--bg-secondary,#191a21)] hover:text-[var(--text-primary,#e6e9f0)] transition-colors text-left cursor-pointer"
-                >
-                  <MessageSquare className="w-4 h-4 text-[var(--text-muted,#6b7280)] shrink-0" />
-                  <span className="truncate flex-1">{c.title}</span>
-                  <span className="text-[10px] text-[var(--text-muted,#6b7280)] font-mono">
-                    {c.modelId}
-                  </span>
-                </button>
-              ))}
+              <div className="space-y-0.5">
+                {filteredChats.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => {
+                      onSelectConversation(c.id);
+                      onClose();
+                    }}
+                    className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-[var(--radius-control)] text-[13.5px] text-[var(--text-2)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)] transition-colors text-start cursor-pointer"
+                  >
+                    <MessageSquare
+                      className="w-4 h-4 text-[var(--text-3)] shrink-0"
+                      strokeWidth={1.6}
+                    />
+                    <span dir="auto" className="truncate flex-1">
+                      {c.title}
+                    </span>
+                    <span
+                      dir="ltr"
+                      className="text-[11px] text-[var(--text-3)] font-mono shrink-0"
+                    >
+                      {c.modelId}
+                    </span>
+                  </button>
+                ))}
+              </div>
             </div>
           )}
 
-          {/* Models Section */}
+          {/* Models */}
           {filteredModels.length > 0 && (
-            <div className="space-y-1">
-              <div className="px-2 py-1 text-[10px] font-semibold text-[var(--text-muted,#6b7280)] uppercase tracking-wider">
-                Ollama Models ({filteredModels.length})
+            <div className="mb-1">
+              <div className="px-2.5 py-1 text-[11px] font-medium text-[var(--text-3)]">
+                {isFa ? `مدل‌های Ollama (${filteredModels.length})` : `Ollama models (${filteredModels.length})`}
               </div>
-              {filteredModels.map((m) => (
-                <button
-                  key={m.name}
-                  onClick={() => {
-                    onSelectModel(m.name);
-                    onClose();
-                  }}
-                  className="w-full flex items-center gap-2.5 p-2 rounded-xl text-[var(--text-secondary,#9ba3b2)] hover:bg-[var(--bg-secondary,#191a21)] hover:text-[var(--text-primary,#e6e9f0)] transition-colors text-left cursor-pointer"
-                >
-                  <Cpu className="w-4 h-4 text-[var(--accent-color,#818cf8)] shrink-0" />
-                  <span className="font-mono text-xs font-semibold text-[var(--text-primary,#e6e9f0)]">
-                    {m.name}
-                  </span>
-                  {m.details?.parameter_size && (
-                    <span className="text-[10px] bg-[var(--bg-secondary,#191a21)] border border-[var(--border-subtle,#1e2029)] text-[var(--text-secondary,#9ba3b2)] px-1.5 py-0.5 rounded font-mono ml-auto">
-                      {m.details.parameter_size}
+              <div className="space-y-0.5">
+                {filteredModels.map((m) => (
+                  <button
+                    key={m.name}
+                    type="button"
+                    onClick={() => {
+                      onSelectModel(m.name);
+                      onClose();
+                    }}
+                    className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-[var(--radius-control)] text-[13.5px] text-[var(--text-2)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)] transition-colors text-start cursor-pointer"
+                  >
+                    <Cpu
+                      className="w-4 h-4 text-[var(--text-3)] shrink-0"
+                      strokeWidth={1.6}
+                    />
+                    <span
+                      dir="ltr"
+                      className="font-mono text-[13px] text-[var(--text)] truncate"
+                    >
+                      {m.name}
                     </span>
-                  )}
-                </button>
-              ))}
+                    {m.details?.parameter_size && (
+                      <span
+                        dir="ltr"
+                        className="text-[11px] text-[var(--text-3)] font-mono ms-auto shrink-0"
+                      >
+                        {m.details.parameter_size}
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
             </div>
           )}
+
+          {q && !hasResults && (
+            <div className="py-10 text-center text-[13px] text-[var(--text-3)]">
+              {isFa
+                ? `هیچ چت یا مدلی برای «${query}» پیدا نشد`
+                : `No chats or models match "${query}"`}
+            </div>
+          )}
+        </div>
+
+        {/* Footer */}
+        <div className="px-4 py-2 border-t border-[var(--border)] flex items-center justify-between text-[11px] text-[var(--text-3)]">
+          <span>
+            {isFa
+              ? "برای فیلتر کردن چت‌ها و مدل‌های نصب‌شده تایپ کنید"
+              : "Type to filter chats and installed models"}
+          </span>
+          <span className="font-mono">Esc</span>
         </div>
       </div>
     </div>

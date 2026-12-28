@@ -1,24 +1,14 @@
 import React, { useState } from "react";
 import {
-  Server,
   Plus,
   Trash2,
   Edit2,
   CheckCircle2,
   XCircle,
   RefreshCw,
-  AlertCircle,
   Eye,
   EyeOff,
-  Cpu,
-  Layers,
-  Globe,
-  Radio,
-  ExternalLink,
-  Sliders,
-  Check,
   X,
-  Zap,
 } from "lucide-react";
 import { AIProvider, AppSettings, ConnectionStatus, ProviderType } from "../../types";
 import { ProviderService } from "../../services/providerService";
@@ -40,10 +30,8 @@ export const ProviderManagementTab: React.FC<ProviderManagementTabProps> = ({
   const [editingProvider, setEditingProvider] = useState<AIProvider | null>(null);
   const [providerToDelete, setProviderToDelete] = useState<AIProvider | null>(null);
 
-  // Testing status per provider ID
   const [testingStatus, setTestingStatus] = useState<Record<string, ConnectionStatus | "loading">>({});
 
-  // Form State for Add / Edit
   const [formType, setFormType] = useState<ProviderType>("ollama");
   const [formName, setFormName] = useState("");
   const [formEndpoint, setFormEndpoint] = useState("");
@@ -62,28 +50,19 @@ export const ProviderManagementTab: React.FC<ProviderManagementTabProps> = ({
     if (type === "ollama") {
       setFormName("Ollama Server");
       setFormEndpoint("http://127.0.0.1:11434");
-      setFormApiKey("");
-      setFormOrgId("");
-      setFormConnectionMode("proxy");
     } else if (type === "openrouter") {
       setFormName("OpenRouter");
       setFormEndpoint("https://openrouter.ai/api/v1");
-      setFormApiKey("");
-      setFormOrgId("");
-      setFormConnectionMode("proxy");
     } else if (type === "openai") {
       setFormName("Local OpenAI-Compatible Server");
       setFormEndpoint("http://127.0.0.1:8000/v1");
-      setFormApiKey("");
-      setFormOrgId("");
-      setFormConnectionMode("proxy");
     } else {
       setFormName("Custom LLM Gateway");
       setFormEndpoint("http://127.0.0.1:1234/v1");
-      setFormApiKey("");
-      setFormOrgId("");
-      setFormConnectionMode("proxy");
     }
+    setFormApiKey("");
+    setFormOrgId("");
+    setFormConnectionMode("proxy");
   };
 
   const handleOpenAddModal = (type: ProviderType = "ollama") => {
@@ -108,7 +87,6 @@ export const ProviderManagementTab: React.FC<ProviderManagementTabProps> = ({
     const result = await ProviderService.testConnection(provider, settings);
     setTestingStatus((prev) => ({ ...prev, [provider.id]: result }));
 
-    // Update status in provider list
     ProviderService.updateProvider(provider.id, {
       status: result.isConnected ? "connected" : "error",
       lastChecked: Date.now(),
@@ -211,162 +189,125 @@ export const ProviderManagementTab: React.FC<ProviderManagementTabProps> = ({
 
   return (
     <div className="space-y-6 animate-fadeIn">
-      {/* Section Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--border-subtle,#1e2029)] pb-4">
-        <div>
-          <h2 className="text-base font-bold text-[var(--text-primary,#e6e9f0)] flex items-center gap-2">
-            <Server className="w-5 h-5 text-[var(--accent-color,#818cf8)]" />
-            <span>Provider Management</span>
+      <header className="flex flex-wrap items-end justify-between gap-4 pb-4 border-b border-[var(--border-subtle-token)]">
+        <div className="space-y-1">
+          <h2 className="font-serif-display text-[26px] font-medium text-[var(--text)] tracking-[-0.015em]">
+            Providers
           </h2>
+          <p className="text-[14px] text-[var(--text-3)]">
+            Connect local runtimes and OpenAI-compatible endpoints.
+          </p>
         </div>
 
-        {/* Add Provider Dropdown / Button */}
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => handleOpenAddModal("ollama")}
-            className="px-3.5 py-1.5 rounded-xl bg-[var(--accent-color,#818cf8)] hover:brightness-110 text-white text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Add Provider</span>
-          </button>
-        </div>
-      </div>
+        <button
+          type="button"
+          onClick={() => handleOpenAddModal("ollama")}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[var(--radius-control)] bg-[var(--accent)] text-[var(--accent-ink)] text-[13px] font-medium hover:brightness-105 transition-all cursor-pointer"
+        >
+          <Plus className="w-3.5 h-3.5" strokeWidth={1.8} />
+          <span>Add provider</span>
+        </button>
+      </header>
 
-      {/* Configured Providers List */}
-      <div className="space-y-3">
+      {/* Provider rows with thin dividers */}
+      <div className="divide-y divide-[var(--border-subtle-token)]">
         {providers.map((provider) => {
           const test = testingStatus[provider.id];
           const isTesting = test === "loading";
-          const status = typeof test === "object" ? (test.isConnected ? "connected" : "error") : provider.status || "disconnected";
+          const status =
+            typeof test === "object"
+              ? test.isConnected
+                ? "connected"
+                : "error"
+              : provider.status || "disconnected";
 
           return (
             <div
               key={provider.id}
-              className={`p-4 rounded-2xl border transition-all flex flex-col md:flex-row md:items-center justify-between gap-4 ${
-                provider.isEnabled
-                  ? "bg-[var(--bg-surface,#1f212a)] border-[var(--border-color,#282a36)] shadow-xs"
-                  : "bg-[var(--bg-surface,#1f212a)]/40 border-[var(--border-color,#282a36)] opacity-60"
+              className={`py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-opacity ${
+                provider.isEnabled ? "opacity-100" : "opacity-55"
               }`}
             >
-              {/* Left Info */}
-              <div className="flex items-start gap-3 min-w-0">
-                <div
-                  className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border ${
-                    provider.isEnabled
-                      ? "bg-[var(--btn-bg,#1c1e27)] border-[var(--border-color,#282a36)] text-[var(--accent-color,#818cf8)]"
-                      : "bg-[var(--bg-primary,#131418)] border-[var(--border-subtle,#1e2029)] text-[var(--text-muted,#6b7280)]"
-                  }`}
-                >
-                  <Server className="w-5 h-5" />
+              <div className="min-w-0 space-y-0.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[14.5px] font-medium text-[var(--text)]">{provider.name}</span>
+                  <span className="text-[12px] text-[var(--text-3)] uppercase">{provider.type}</span>
+                  {provider.isDefault && (
+                    <span className="text-[12px] text-[var(--text-3)]">· Default</span>
+                  )}
+                  <span
+                    className={`text-[12px] ${
+                      status === "connected"
+                        ? "text-[var(--success-token)]"
+                        : status === "error"
+                        ? "text-[var(--danger)]"
+                        : "text-[var(--text-3)]"
+                    }`}
+                  >
+                    · {status === "connected" ? "Online" : status === "error" ? "Offline" : "Inactive"}
+                  </span>
                 </div>
 
-                <div className="flex flex-col min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-bold text-xs text-[var(--text-primary,#e6e9f0)]">
-                      {provider.name}
-                    </span>
-                    <span className="px-2 py-0.5 rounded-full bg-[var(--bg-primary,#131418)] border border-[var(--border-color,#282a36)] text-[10px] uppercase font-mono font-bold text-[var(--text-secondary,#9ba3b2)]">
-                      {provider.type}
-                    </span>
-                    {provider.isDefault && (
-                      <span className="px-2 py-0.5 rounded-full bg-[var(--accent-color,#818cf8)]/20 text-[var(--accent-color,#818cf8)] text-[10px] font-bold">
-                        DEFAULT
-                      </span>
-                    )}
-
-                    {/* Status Pill */}
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1 ${
-                        status === "connected"
-                          ? "bg-emerald-950/40 text-emerald-300 border border-emerald-800/60"
-                          : status === "error"
-                          ? "bg-red-950/40 text-red-300 border border-red-800/60"
-                          : "bg-zinc-800 text-zinc-400"
-                      }`}
-                    >
-                      <span
-                        className={`w-1.5 h-1.5 rounded-full ${
-                          status === "connected"
-                            ? "bg-emerald-400"
-                            : status === "error"
-                            ? "bg-red-400"
-                            : "bg-zinc-500"
-                        }`}
-                      />
-                      <span>
-                        {status === "connected"
-                          ? "Online"
-                          : status === "error"
-                          ? "Error / Offline"
-                          : "Inactive"}
-                      </span>
-                    </span>
-                  </div>
-
-                  {/* Endpoint URL & details */}
-                  <div className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--text-muted,#6b7280)] font-mono mt-1">
-                    <span className="truncate max-w-xs sm:max-w-md">{provider.endpoint}</span>
-                    {provider.modelCount !== undefined && (
-                      <>
-                        <span>•</span>
-                        <span>{provider.modelCount} models loaded</span>
-                      </>
-                    )}
-                    {provider.apiKey && (
-                      <>
-                        <span>•</span>
-                        <span>API Key configured</span>
-                      </>
-                    )}
-                  </div>
+                <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-[var(--text-3)]">
+                  <span dir="ltr" className="font-mono truncate max-w-xs sm:max-w-md">
+                    {provider.endpoint}
+                  </span>
+                  {provider.modelCount !== undefined && <span>· {provider.modelCount} models</span>}
+                  {provider.apiKey && <span>· API key set</span>}
                 </div>
               </div>
 
-              {/* Right Controls */}
-              <div className="flex items-center gap-2 self-end md:self-center shrink-0">
-                {/* Enable / Disable Toggle */}
-                <label className="relative inline-flex items-center cursor-pointer mr-1">
-                  <input
-                    type="checkbox"
-                    checked={provider.isEnabled}
-                    onChange={(e) => handleToggleProvider(provider.id, e.target.checked)}
-                    className="sr-only peer"
+              <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={provider.isEnabled}
+                  aria-label={`Toggle ${provider.name}`}
+                  onClick={() => handleToggleProvider(provider.id, !provider.isEnabled)}
+                  className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors cursor-pointer me-1 ${
+                    provider.isEnabled
+                      ? "bg-[var(--accent)] border-[var(--accent)]"
+                      : "bg-[var(--surface-raised)] border-[var(--border-strong-token)]"
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-3.5 w-3.5 rounded-full transition-transform ${
+                      provider.isEnabled
+                        ? "translate-x-[18px] rtl:-translate-x-[18px] bg-[var(--accent-ink)]"
+                        : "translate-x-[2px] rtl:-translate-x-[2px] bg-[var(--text-2)]"
+                    }`}
                   />
-                  <div className="w-8 h-4 bg-[var(--input-bg,#16171e)] peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:bg-[var(--accent-color,#818cf8)] border border-[var(--border-color,#282a36)]" />
-                </label>
+                </button>
 
-                {/* Test Connection Button */}
                 <button
                   type="button"
                   onClick={() => handleTestSpecificProvider(provider)}
                   disabled={isTesting}
-                  className="px-2.5 py-1.5 rounded-xl bg-[var(--btn-bg,#1c1e27)] hover:bg-[var(--btn-hover,#262834)] border border-[var(--border-color,#282a36)] text-xs text-[var(--text-secondary,#9ba3b2)] hover:text-white transition-colors flex items-center gap-1.5 cursor-pointer"
-                  title="Test Connection to Provider"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--surface-hover)] text-[12.5px] text-[var(--text-2)] hover:text-[var(--text)] transition-colors cursor-pointer disabled:opacity-50"
                 >
-                  <RefreshCw className={`w-3.5 h-3.5 ${isTesting ? "animate-spin text-[var(--accent-color,#818cf8)]" : ""}`} />
+                  <RefreshCw className={`w-3.5 h-3.5 ${isTesting ? "animate-spin" : ""}`} strokeWidth={1.6} />
                   <span>Test</span>
                 </button>
 
-                {/* Edit Button */}
                 <button
                   type="button"
                   onClick={() => handleOpenEditModal(provider)}
-                  className="p-1.5 rounded-xl bg-[var(--btn-bg,#1c1e27)] hover:bg-[var(--btn-hover,#262834)] border border-[var(--border-color,#282a36)] text-[var(--text-secondary,#9ba3b2)] hover:text-white transition-colors cursor-pointer"
-                  title="Edit Provider Settings"
+                  className="p-1.5 rounded-[var(--radius-control)] text-[var(--text-3)] hover:text-[var(--text)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+                  title="Edit provider"
+                  aria-label={`Edit ${provider.name}`}
                 >
-                  <Edit2 className="w-3.5 h-3.5" />
+                  <Edit2 className="w-4 h-4" strokeWidth={1.6} />
                 </button>
 
-                {/* Delete Button (disabled for default Ollama) */}
                 {!provider.isDefault && (
                   <button
                     type="button"
                     onClick={() => setProviderToDelete(provider)}
-                    className="p-1.5 rounded-xl bg-[var(--btn-bg,#1c1e27)] hover:bg-rose-950/40 border border-[var(--border-color,#282a36)] text-[var(--text-muted,#6b7280)] hover:text-rose-400 transition-colors cursor-pointer"
-                    title="Delete Provider"
+                    className="p-1.5 rounded-[var(--radius-control)] text-[var(--text-3)] hover:text-[var(--danger)] hover:bg-[var(--danger-soft)] transition-colors cursor-pointer"
+                    title="Delete provider"
+                    aria-label={`Delete ${provider.name}`}
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
+                    <Trash2 className="w-4 h-4" strokeWidth={1.6} />
                   </button>
                 )}
               </div>
@@ -375,82 +316,80 @@ export const ProviderManagementTab: React.FC<ProviderManagementTabProps> = ({
         })}
       </div>
 
-      {/* ========================================================================= */}
-      {/* ADD / EDIT PROVIDER MODAL */}
-      {/* ========================================================================= */}
+      {/* Add / Edit Modal */}
       {(isAddModalOpen || editingProvider) && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs animate-fadeIn">
-          <div className="w-full max-w-lg rounded-2xl bg-[var(--bg-surface,#1f212a)] border border-[var(--border-color,#282a36)] shadow-2xl p-6 space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-[var(--border-subtle,#1e2029)] pb-3">
-              <div className="flex items-center gap-2">
-                <Server className="w-5 h-5 text-[var(--accent-color,#818cf8)]" />
-                <h3 className="font-bold text-sm text-[var(--text-primary,#e6e9f0)]">
-                  {editingProvider ? `Edit ${editingProvider.name}` : "Add AI Provider"}
-                </h3>
-              </div>
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px] animate-fadeIn"
+          onClick={() => {
+            setIsAddModalOpen(false);
+            setEditingProvider(null);
+          }}
+        >
+          <div
+            className="w-full max-w-lg rounded-[var(--radius-card)] bg-[var(--surface-raised)] border border-[var(--border)] p-5 sm:p-6 space-y-5 max-h-[90vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between pb-3 border-b border-[var(--border-subtle-token)]">
+              <h3 className="font-serif-display text-[20px] font-medium text-[var(--text)]">
+                {editingProvider ? `Edit ${editingProvider.name}` : "Add provider"}
+              </h3>
               <button
                 type="button"
                 onClick={() => {
                   setIsAddModalOpen(false);
                   setEditingProvider(null);
                 }}
-                className="p-1 rounded-lg text-[var(--text-muted,#6b7280)] hover:text-white"
+                className="p-1 rounded-[6px] text-[var(--text-3)] hover:text-[var(--text)] cursor-pointer"
               >
-                <X className="w-4 h-4" />
+                <X className="w-4 h-4" strokeWidth={1.6} />
               </button>
             </div>
 
-            {/* Provider Type Picker (Only on Add) */}
             {!editingProvider && (
               <div className="space-y-1.5">
-                <label className="text-xs font-bold text-[var(--text-primary,#e6e9f0)]">
-                  Provider Type
-                </label>
+                <span className="text-[13px] font-medium text-[var(--text-2)] block">Type</span>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   {[
                     { id: "ollama", label: "Ollama" },
-                    { id: "openai", label: "OpenAI-Comp." },
+                    { id: "openai", label: "OpenAI" },
                     { id: "openrouter", label: "OpenRouter" },
                     { id: "custom", label: "Custom" },
-                  ].map((t) => (
+                  ].map((item) => (
                     <button
-                      key={t.id}
+                      key={item.id}
                       type="button"
-                      onClick={() => resetForm(t.id as ProviderType)}
-                      className={`px-3 py-2 rounded-xl text-xs font-semibold transition-all border text-center cursor-pointer ${
-                        formType === t.id
-                          ? "bg-[var(--accent-color,#818cf8)]/15 border-[var(--accent-color,#818cf8)] text-[var(--accent-color,#818cf8)]"
-                          : "bg-[var(--bg-primary,#131418)] border-[var(--border-color,#282a36)] text-[var(--text-secondary,#9ba3b2)] hover:text-white"
+                      onClick={() => resetForm(item.id as ProviderType)}
+                      className={`px-3 py-2 rounded-[var(--radius-control)] text-[13px] border transition-colors cursor-pointer ${
+                        formType === item.id
+                          ? "bg-[var(--surface-active)] border-[var(--border-strong-token)] text-[var(--text)] font-medium"
+                          : "bg-[var(--surface)] border-[var(--border)] text-[var(--text-2)] hover:text-[var(--text)]"
                       }`}
                     >
-                      {t.label}
+                      {item.label}
                     </button>
                   ))}
                 </div>
               </div>
             )}
 
-            {/* Form Fields */}
-            <div className="space-y-3.5">
-              <div>
-                <label className="block text-xs font-medium text-[var(--text-primary,#e6e9f0)] mb-1">
-                  Provider Name
-                </label>
+            <div className="space-y-4">
+              <label className="block space-y-1">
+                <span className="text-[13px] font-medium text-[var(--text-2)]">Name</span>
                 <input
                   type="text"
+                  dir="auto"
                   value={formName}
                   onChange={(e) => setFormName(e.target.value)}
-                  placeholder="e.g. My Local Ollama / OpenRouter Cloud"
-                  className="w-full bg-[var(--input-bg,#16171e)] text-[var(--text-primary,#e6e9f0)] text-xs px-3.5 py-2 rounded-xl border border-[var(--input-border,#2a2d3c)] focus:outline-none focus:border-[var(--accent-color,#818cf8)]"
+                  placeholder="My Local Ollama"
+                  className="w-full rounded-[var(--radius-control)] bg-[var(--surface)] border border-[var(--border)] px-3 py-2 text-[14px] text-[var(--text)] focus:outline-none focus:border-[var(--focus-border)]"
                 />
-              </div>
+              </label>
 
-              <div>
-                <label className="block text-xs font-medium text-[var(--text-primary,#e6e9f0)] mb-1">
-                  Base URL / Endpoint
-                </label>
+              <label className="block space-y-1">
+                <span className="text-[13px] font-medium text-[var(--text-2)]">Base URL</span>
                 <input
                   type="text"
+                  dir="ltr"
                   value={formEndpoint}
                   onChange={(e) => setFormEndpoint(e.target.value)}
                   placeholder={
@@ -460,91 +399,83 @@ export const ProviderManagementTab: React.FC<ProviderManagementTabProps> = ({
                       ? "https://openrouter.ai/api/v1"
                       : "http://127.0.0.1:8000/v1"
                   }
-                  className="w-full bg-[var(--input-bg,#16171e)] text-[var(--text-primary,#e6e9f0)] font-mono text-xs px-3.5 py-2 rounded-xl border border-[var(--input-border,#2a2d3c)] focus:outline-none focus:border-[var(--accent-color,#818cf8)]"
+                  className="w-full rounded-[var(--radius-control)] bg-[var(--surface)] border border-[var(--border)] px-3 py-2 font-mono text-[13px] text-[var(--text)] focus:outline-none focus:border-[var(--focus-border)]"
                 />
-                <p className="text-[10px] text-[var(--text-muted,#6b7280)] mt-1">
-                  {formType === "ollama"
-                    ? "Standard default: http://127.0.0.1:11434"
-                    : "Base URL where /chat/completions and /models are served."}
-                </p>
-              </div>
+              </label>
 
-              {/* API Key (Optional / required for cloud) */}
-              <div>
-                <label className="block text-xs font-medium text-[var(--text-primary,#e6e9f0)] mb-1">
-                  API Key {formType === "ollama" ? "(Optional)" : ""}
-                </label>
+              <label className="block space-y-1">
+                <span className="text-[13px] font-medium text-[var(--text-2)]">
+                  API key {formType === "ollama" ? "(optional)" : ""}
+                </span>
                 <div className="relative">
                   <input
                     type={showApiKey ? "text" : "password"}
+                    dir="ltr"
                     value={formApiKey}
                     onChange={(e) => setFormApiKey(e.target.value)}
-                    placeholder={formType === "openrouter" ? "sk-or-v1-..." : "Leave empty if no auth required"}
-                    className="w-full bg-[var(--input-bg,#16171e)] text-[var(--text-primary,#e6e9f0)] font-mono text-xs px-3.5 py-2 pr-10 rounded-xl border border-[var(--input-border,#2a2d3c)] focus:outline-none focus:border-[var(--accent-color,#818cf8)]"
+                    placeholder={formType === "openrouter" ? "sk-or-v1-..." : "Leave empty if not required"}
+                    className="w-full rounded-[var(--radius-control)] bg-[var(--surface)] border border-[var(--border)] px-3 py-2 pe-10 font-mono text-[13px] text-[var(--text)] focus:outline-none focus:border-[var(--focus-border)]"
                   />
                   <button
                     type="button"
-                    onClick={() => setShowApiKey((prev) => !prev)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--text-muted,#6b7280)] hover:text-white"
+                    onClick={() => setShowApiKey((v) => !v)}
+                    className="absolute end-2.5 top-1/2 -translate-y-1/2 text-[var(--text-3)] hover:text-[var(--text)] cursor-pointer"
+                    aria-label={showApiKey ? "Hide API key" : "Show API key"}
                   >
-                    {showApiKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                    {showApiKey ? <EyeOff className="w-4 h-4" strokeWidth={1.6} /> : <Eye className="w-4 h-4" strokeWidth={1.6} />}
                   </button>
                 </div>
-              </div>
+              </label>
 
-              {/* Organization ID for OpenAI */}
               {formType === "openai" && (
-                <div>
-                  <label className="block text-xs font-medium text-[var(--text-primary,#e6e9f0)] mb-1">
-                    Organization ID (Optional)
-                  </label>
+                <label className="block space-y-1">
+                  <span className="text-[13px] font-medium text-[var(--text-2)]">Organization ID (optional)</span>
                   <input
                     type="text"
+                    dir="ltr"
                     value={formOrgId}
                     onChange={(e) => setFormOrgId(e.target.value)}
                     placeholder="org-..."
-                    className="w-full bg-[var(--input-bg,#16171e)] text-[var(--text-primary,#e6e9f0)] font-mono text-xs px-3.5 py-2 rounded-xl border border-[var(--input-border,#2a2d3c)] focus:outline-none focus:border-[var(--accent-color,#818cf8)]"
+                    className="w-full rounded-[var(--radius-control)] bg-[var(--surface)] border border-[var(--border)] px-3 py-2 font-mono text-[13px] text-[var(--text)] focus:outline-none focus:border-[var(--focus-border)]"
                   />
-                </div>
+                </label>
               )}
             </div>
 
-            {/* Test Connection Output */}
             {formTestResult && (
               <div
-                className={`p-3 rounded-xl border text-xs ${
+                className={`p-3 rounded-[var(--radius-control)] border text-[13px] ${
                   formTestResult.isConnected
-                    ? "bg-emerald-950/40 border-emerald-800 text-emerald-300"
-                    : "bg-red-950/40 border-red-800 text-red-300"
+                    ? "bg-[var(--surface)] border-[var(--border)] text-[var(--text)]"
+                    : "bg-[var(--danger-soft)] border-[var(--danger)]/35 text-[var(--danger)]"
                 }`}
               >
-                <div className="flex items-center gap-2 font-semibold">
+                <div className="flex items-center gap-2 font-medium">
                   {formTestResult.isConnected ? (
-                    <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                    <CheckCircle2 className="w-4 h-4 text-[var(--success-token)]" strokeWidth={1.6} />
                   ) : (
-                    <XCircle className="w-4 h-4 text-red-400" />
+                    <XCircle className="w-4 h-4 text-[var(--danger)]" strokeWidth={1.6} />
                   )}
-                  <span>{formTestResult.isConnected ? "Connection Successful!" : "Connection Failed"}</span>
+                  <span>{formTestResult.isConnected ? "Connected" : "Connection failed"}</span>
                 </div>
                 {formTestResult.version && (
-                  <p className="mt-1 text-[11px] opacity-80">{formTestResult.version}</p>
+                  <p className="mt-1 text-[12px] text-[var(--text-3)]">{formTestResult.version}</p>
                 )}
                 {formTestResult.error && (
-                  <p className="mt-1 text-[11px] opacity-90">{formTestResult.error}</p>
+                  <p className="mt-1 text-[12px] opacity-90">{formTestResult.error}</p>
                 )}
               </div>
             )}
 
-            {/* Actions */}
-            <div className="flex items-center justify-between pt-3 border-t border-[var(--border-subtle,#1e2029)]">
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[var(--border-subtle-token)]">
               <button
                 type="button"
                 onClick={handleTestModalForm}
                 disabled={isTestingForm || !formEndpoint.trim()}
-                className="px-3.5 py-1.5 rounded-xl bg-[var(--btn-bg,#1c1e27)] hover:bg-[var(--btn-hover,#262834)] border border-[var(--border-color,#282a36)] text-xs font-semibold text-[var(--text-primary,#e6e9f0)] transition-colors flex items-center gap-1.5 cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--surface-hover)] text-[13px] text-[var(--text)] transition-colors cursor-pointer disabled:opacity-50"
               >
-                <RefreshCw className={`w-3.5 h-3.5 ${isTestingForm ? "animate-spin text-[var(--accent-color,#818cf8)]" : ""}`} />
-                <span>Test Connection</span>
+                <RefreshCw className={`w-3.5 h-3.5 ${isTestingForm ? "animate-spin" : ""}`} strokeWidth={1.6} />
+                <span>Test connection</span>
               </button>
 
               <div className="flex items-center gap-2">
@@ -554,18 +485,17 @@ export const ProviderManagementTab: React.FC<ProviderManagementTabProps> = ({
                     setIsAddModalOpen(false);
                     setEditingProvider(null);
                   }}
-                  className="px-3.5 py-1.5 rounded-xl bg-[var(--btn-bg,#1c1e27)] hover:bg-[var(--btn-hover,#262834)] border border-[var(--border-color,#282a36)] text-xs font-semibold text-[var(--text-primary,#e6e9f0)] transition-colors cursor-pointer"
+                  className="px-3 py-1.5 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] text-[13px] text-[var(--text-2)] hover:text-[var(--text)] cursor-pointer"
                 >
                   Cancel
                 </button>
-
                 <button
                   type="button"
                   onClick={editingProvider ? handleSaveEditProvider : handleSaveAddProvider}
                   disabled={!formEndpoint.trim()}
-                  className="px-4 py-1.5 rounded-xl bg-[var(--accent-color,#818cf8)] hover:brightness-110 disabled:opacity-50 text-white text-xs font-bold transition-all cursor-pointer shadow-xs"
+                  className="px-4 py-1.5 rounded-[var(--radius-control)] bg-[var(--accent)] text-[var(--accent-ink)] text-[13px] font-medium hover:brightness-105 disabled:opacity-45 cursor-pointer"
                 >
-                  {editingProvider ? "Save Changes" : "Add Provider"}
+                  {editingProvider ? "Save" : "Add provider"}
                 </button>
               </div>
             </div>
@@ -573,45 +503,43 @@ export const ProviderManagementTab: React.FC<ProviderManagementTabProps> = ({
         </div>
       )}
 
-      {/* ========================================================================= */}
-      {/* DELETE PROVIDER CONFIRMATION MODAL */}
-      {/* ========================================================================= */}
+      {/* Delete Confirmation */}
       {providerToDelete && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs animate-fadeIn">
-          <div className="w-full max-w-md rounded-2xl bg-[var(--bg-surface,#1f212a)] border border-rose-800/40 shadow-2xl p-6 space-y-4">
-            <div className="flex items-center gap-3 text-rose-400">
-              <div className="w-10 h-10 rounded-2xl bg-rose-950/50 border border-rose-800/60 flex items-center justify-center shrink-0">
-                <Trash2 className="w-5 h-5 text-rose-400" />
-              </div>
-              <div>
-                <h3 className="font-bold text-sm text-[var(--text-primary,#e6e9f0)]">
-                  Delete {providerToDelete.name}?
-                </h3>
-                <p className="text-[11px] text-[var(--text-muted,#6b7280)] font-mono mt-0.5">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px] animate-fadeIn"
+          onClick={() => setProviderToDelete(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-[var(--radius-card)] bg-[var(--surface-raised)] border border-[var(--border)] p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="space-y-1">
+              <h3 className="text-[15px] font-medium text-[var(--text)]">
+                Remove {providerToDelete.name}?
+              </h3>
+              <p className="text-[13px] text-[var(--text-2)] leading-relaxed">
+                Models from{" "}
+                <span dir="ltr" className="font-mono text-[var(--text)]">
                   {providerToDelete.endpoint}
-                </p>
-              </div>
+                </span>{" "}
+                will no longer appear in your model selector.
+              </p>
             </div>
 
-            <p className="text-xs text-[var(--text-secondary,#9ba3b2)] leading-relaxed">
-              Are you sure you want to remove this provider configuration? Its models will no longer be listed in the model selector.
-            </p>
-
-            <div className="flex items-center justify-end gap-2.5 pt-2">
+            <div className="flex items-center justify-end gap-2 pt-2">
               <button
                 type="button"
                 onClick={() => setProviderToDelete(null)}
-                className="px-4 py-2 rounded-xl bg-[var(--btn-bg,#1c1e27)] hover:bg-[var(--btn-hover,#262834)] border border-[var(--border-color,#282a36)] text-xs font-semibold text-[var(--text-primary,#e6e9f0)] transition-colors cursor-pointer"
+                className="px-3 py-1.5 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] text-[13px] text-[var(--text-2)] hover:text-[var(--text)] cursor-pointer"
               >
                 Cancel
               </button>
-
               <button
                 type="button"
                 onClick={handleDeleteConfirm}
-                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold transition-all cursor-pointer shadow-xs"
+                className="px-3.5 py-1.5 rounded-[var(--radius-control)] bg-[var(--danger)] text-[var(--danger-ink)] text-[13px] font-medium hover:brightness-105 cursor-pointer"
               >
-                Delete Provider
+                Remove
               </button>
             </div>
           </div>

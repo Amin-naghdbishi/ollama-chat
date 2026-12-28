@@ -1,6 +1,7 @@
 import React, { useRef, useEffect, useState, useCallback } from "react";
 import { ArrowDown, AlertCircle } from "lucide-react";
 import { ChatMessage, OllamaModel, AIActivityState, FileAttachment } from "../types";
+import { CompactionMarker } from "../lib/context/types";
 import { MessageBubble } from "./MessageBubble";
 import { EmptyState } from "./EmptyState";
 import { QuestionNavigator } from "./QuestionNavigator";
@@ -32,14 +33,13 @@ interface ChatAreaProps {
     editInstruction: string;
     referenceImages?: FileAttachment[];
   }) => Promise<string | null>;
+  compactionMarkers?: CompactionMarker[];
+  onOpenContextPanel?: () => void;
 }
 
 export const ChatArea: React.FC<ChatAreaProps> = ({
   messages,
   selectedModel,
-  models,
-  onSelectPrompt,
-  onOpenModelPicker,
   onRetryMessage,
   onContinueMessage,
   onFinishMessage,
@@ -53,6 +53,8 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   onDismissError,
   language = "en",
   onApplyImageEdit,
+  compactionMarkers = [],
+  onOpenContextPanel,
 }) => {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [showScrollBottom, setShowScrollBottom] = useState(false);
@@ -61,7 +63,6 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
 
   const t = (key: Parameters<typeof getTranslation>[1]) => getTranslation(language, key);
 
-  // Update active question based on viewport position
   const updateActiveQuestion = useCallback(() => {
     if (!scrollRef.current) return;
     const userMessages = messages.filter((m) => m.role === "user");
@@ -75,7 +76,6 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
       const el = document.getElementById(`message-${uMsg.id}`);
       if (el) {
         const rect = el.getBoundingClientRect();
-        // Measure offset from container top with a slight offset threshold
         const distance = Math.abs(rect.top - containerRect.top - 60);
         if (distance < minDistance) {
           minDistance = distance;
@@ -86,7 +86,6 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     setActiveQuestionId(closestId);
   }, [messages]);
 
-  // Handle scroll events to detect manual scroll & track active question
   const handleScroll = () => {
     if (!scrollRef.current) return;
     const { scrollTop, scrollHeight, clientHeight } = scrollRef.current;
@@ -122,7 +121,6 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     }
   };
 
-  // Auto-scroll when messages update if near bottom
   useEffect(() => {
     if (isAutoScrollAllowed.current) {
       scrollToBottom(false);
@@ -130,7 +128,6 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     updateActiveQuestion();
   }, [messages, isGenerating, updateActiveQuestion]);
 
-  // Adjust scroll when virtual keyboard opens or viewport resizes on mobile
   useEffect(() => {
     const handleViewportResize = () => {
       if (isAutoScrollAllowed.current) {
@@ -154,12 +151,10 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     );
   }
 
-  // Find last assistant message ID
   const lastAssistantMsg = [...messages].reverse().find((m) => m.role === "assistant");
 
   return (
     <div className="relative flex-1 overflow-hidden flex flex-col min-h-0">
-      {/* Question Navigator on the side */}
       <QuestionNavigator
         messages={messages}
         activeMessageId={activeQuestionId}
@@ -167,49 +162,79 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         language={language}
       />
 
-      {/* Scrollable Message List with Enhanced Usable Width */}
+      {/* Single calm conversation column (~720px max width) */}
       <div
         ref={scrollRef}
         onScroll={handleScroll}
-        className="flex-1 overflow-y-auto px-3 sm:px-6 md:px-8 py-6 custom-scrollbar space-y-4"
+        className="flex-1 overflow-y-auto px-4 sm:px-6 pt-4 pb-10 custom-scrollbar"
       >
-        <div className="max-w-5xl xl:max-w-6xl 2xl:max-w-7xl mx-auto space-y-4">
-          {messages.map((msg) => (
-            <MessageBubble
-              key={msg.id}
-              message={msg}
-              onRetry={onRetryMessage}
-              onContinue={onContinueMessage}
-              onFinish={onFinishMessage}
-              onRetryImage={onRetryImage}
-              onStopImage={onStopImage}
-              onEdit={onEditMessage}
-              onDelete={onDeleteMessage}
-              isLastAssistantMessage={lastAssistantMsg?.id === msg.id}
-              isStreaming={msg.isStreaming}
-              activeActivityState={lastAssistantMsg?.id === msg.id ? activeActivityState : undefined}
-              language={language}
-              selectedModel={selectedModel}
-              onApplyImageEdit={onApplyImageEdit}
-            />
-          ))}
+        <div className="w-full max-w-[var(--chat-max-width)] mx-auto space-y-6">
+          {messages.map((msg) => {
+            const markersHere = compactionMarkers.filter((mk) => mk.afterMessageId === msg.id);
+            return (
+              <React.Fragment key={msg.id}>
+                <MessageBubble
+                  message={msg}
+                  onRetry={onRetryMessage}
+                  onContinue={onContinueMessage}
+                  onFinish={onFinishMessage}
+                  onRetryImage={onRetryImage}
+                  onStopImage={onStopImage}
+                  onEdit={onEditMessage}
+                  onDelete={onDeleteMessage}
+                  isLastAssistantMessage={lastAssistantMsg?.id === msg.id}
+                  isStreaming={msg.isStreaming}
+                  activeActivityState={lastAssistantMsg?.id === msg.id ? activeActivityState : undefined}
+                  language={language}
+                  selectedModel={selectedModel}
+                  onApplyImageEdit={onApplyImageEdit}
+                />
+                {markersHere.map((mk) => (
+                  <div key={mk.id} className="flex items-center gap-3 py-1 select-none">
+                    <div className="flex-1 h-px bg-[var(--border-subtle-token)]" />
+                    <button
+                      type="button"
+                      onClick={onOpenContextPanel}
+                      className="text-[12px] text-[var(--text-3)] hover:text-[var(--text)] transition-colors duration-[150ms] flex items-center gap-1.5 cursor-pointer tabular-nums"
+                    >
+                      <span>{t("ctxMarkerPrefix")}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>v{mk.summaryVersion}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{mk.coveredCount} msgs</span>
+                      {mk.savedTokensEstimate > 0 && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>~{mk.savedTokensEstimate.toLocaleString()} {t("ctxSavedEst")}</span>
+                        </>
+                      )}
+                    </button>
+                    <div className="flex-1 h-px bg-[var(--border-subtle-token)]" />
+                  </div>
+                ))}
+              </React.Fragment>
+            );
+          })}
 
-          {/* Global Error Banner */}
+          {/* Calm Global Error Banner */}
           {error && (
-            <div className="my-4 p-4 rounded-2xl bg-red-950/70 border border-red-800 text-red-200 text-xs flex items-start justify-between gap-3 shadow-lg animate-fadeIn">
-              <div className="flex items-start gap-3">
-                <AlertCircle className="w-5 h-5 text-red-400 shrink-0 mt-0.5" />
-                <div className="space-y-1">
-                  <span className="font-semibold block text-red-300 text-sm">
+            <div className="my-4 p-4 rounded-[var(--radius-card)] bg-[var(--danger-soft)] border border-[var(--border)] text-[var(--text)] text-[14px] flex items-start justify-between gap-3 animate-fadeIn">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <AlertCircle className="w-4 h-4 text-[var(--danger)] shrink-0 mt-0.5" strokeWidth={1.6} />
+                <div className="space-y-1 min-w-0">
+                  <span className="font-medium block text-[var(--danger)] text-[14px]">
                     {t("communicationError")}
                   </span>
-                  <span className="leading-relaxed text-xs">{error}</span>
+                  <span className="leading-relaxed text-[13px] text-[var(--text-2)] block break-words">
+                    {error}
+                  </span>
                 </div>
               </div>
               {onDismissError && (
                 <button
+                  type="button"
                   onClick={onDismissError}
-                  className="px-3 py-1.5 bg-red-900/70 hover:bg-red-800 rounded-xl text-red-100 font-medium transition-colors shrink-0 cursor-pointer"
+                  className="px-3 py-1.5 rounded-[var(--radius-control)] border border-[var(--border)] text-[13px] text-[var(--text-2)] hover:text-[var(--text)] hover:bg-[var(--surface-raised)] transition-colors shrink-0 cursor-pointer"
                 >
                   {t("dismiss")}
                 </button>
@@ -219,19 +244,20 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         </div>
       </div>
 
-      {/* Floating Scroll to Bottom Button */}
+      {/* Scroll to Bottom Button */}
       {showScrollBottom && (
         <button
+          type="button"
           onClick={() => {
             isAutoScrollAllowed.current = true;
             scrollToBottom(true);
             setShowScrollBottom(false);
           }}
-          className="absolute bottom-6 right-6 rtl:right-auto rtl:left-6 p-3 rounded-full bg-[var(--bg-surface,#1f212a)]/95 hover:bg-[var(--btn-hover,#262834)] active:scale-95 border border-[var(--border-color,#282a36)] text-[var(--text-secondary,#9ba3b2)] hover:text-[var(--text-primary,#e6e9f0)] shadow-2xl backdrop-blur-md transition-all duration-200 z-20 cursor-pointer flex items-center justify-center"
+          className="absolute bottom-5 end-5 w-9 h-9 rounded-full bg-[var(--surface-raised)] hover:bg-[var(--surface-hover)] border border-[var(--border)] text-[var(--text-2)] hover:text-[var(--text)] transition-colors duration-[150ms] z-20 cursor-pointer flex items-center justify-center"
           title="Scroll to bottom"
           aria-label="Scroll to bottom"
         >
-          <ArrowDown className="w-4 h-4 text-current" />
+          <ArrowDown className="w-4 h-4" strokeWidth={1.6} />
         </button>
       )}
     </div>

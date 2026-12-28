@@ -26,7 +26,6 @@ const WELCOME_SENTENCES_FA = [
 export const EmptyState: React.FC<EmptyStateProps> = ({
   language = "en",
 }) => {
-  // Randomly pick one welcoming sentence on mount/language change
   const greeting = useMemo(() => {
     const list = language === "fa" ? WELCOME_SENTENCES_FA : WELCOME_SENTENCES_EN;
     const randomIndex = Math.floor(Math.random() * list.length);
@@ -37,14 +36,12 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
 
   return (
     <div className="w-full flex flex-col items-center justify-center select-none text-center animate-fadeIn">
-      <h2
+      <h1
         dir={isRtl ? "rtl" : "ltr"}
-        className={`text-[21px] sm:text-[23px] font-normal text-[var(--text-primary,#e6e9f0)] text-center max-w-xl leading-relaxed tracking-normal select-none ${
-          isRtl ? "font-vazir" : "font-latin"
-        }`}
+        className="font-serif-display text-[30px] sm:text-[38px] font-medium text-[var(--text)] text-center max-w-[600px] leading-[1.28] tracking-[-0.02em] [text-wrap:balance] select-none"
       >
         {greeting}
-      </h2>
+      </h1>
     </div>
   );
 };

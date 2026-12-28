@@ -138,15 +138,15 @@ export function detectRecallIntent(query: string): RecallIntentInfo {
   else if (isExplicit) intentType = "explicit_recall";
   else if (isImplicit) intentType = "implicit_history";
 
-  // Extract candidate target entities (e.g. "orbit", "project", "provider", "architecture", "redis", "database", "docker", etc.)
+  // Extract candidate target entities from generic technical/domain terms
   const keywords = extractKeywords(normalized, 10);
   const targetEntities: string[] = [];
 
   const entityKeywords = [
-    "orbit", "project", "codename", "provider", "dns", "ollama", "architecture", "model",
+    "project", "codename", "provider", "dns", "ollama", "architecture", "model",
     "theme", "database", "api", "port", "config", "token", "context", "auth", "redis",
     "docker", "button", "constraint", "requirement", "postgresql", "openrouter",
-    "پروژه", "اورورا", "پرووایدر", "معماری", "اولاما", "پایگاه داده", "دیتابیس", "تنظیمات", "دکمه",
+    "پروژه", "پرووایدر", "معماری", "اولاما", "پایگاه داده", "دیتابیس", "تنظیمات", "دکمه",
   ];
 
   for (const ek of entityKeywords) {
@@ -707,10 +707,10 @@ export function retrieveRelevantMemories({
         }
       }
 
-      // Special check for codename matching
-      if (queryLower.includes("codename") || queryLower.includes("orbit") || queryLower.includes("کدنام")) {
-        if (memTitleLower.includes("orbit") || memFactsLower.some((f) => f.includes("orbit")) || reqsTextLower.includes("orbit")) {
-          score += 0.7;
+      // Generic codename label boost (no hard-coded test terms)
+      if (queryLower.includes("codename") || queryLower.includes("کدنام")) {
+        if (mem.entities?.codename || reqsTextLower.includes("codename")) {
+          score += 0.35;
         }
       }
 

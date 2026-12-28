@@ -12,22 +12,16 @@ import {
   ChevronDown,
   ChevronUp,
   ChevronRight,
-  Brain,
   FileText,
-  X,
   Download,
-  ZoomIn,
-  ZoomOut,
-  Maximize2,
-  RotateCcw,
   Image as ImageIcon,
 } from "lucide-react";
-import { ChatMessage, AIActivityState } from "../types";
+import { ChatMessage, AIActivityState, FileAttachment } from "../types";
 import { CodeBlock } from "./CodeBlock";
 import { AIStatusIndicator } from "./AIStatusIndicator";
+import { DropletsIndicator, formatElapsedSeconds } from "./DropletsIndicator";
 import { ImageViewerModal } from "./ImageViewerModal";
 import { Language, getTranslation, isRtlText } from "../lib/i18n";
-import { FileAttachment } from "../types";
 
 interface MessageBubbleProps {
   message: ChatMessage;
@@ -59,9 +53,9 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
   onEdit,
   onDelete,
   onRetryImage,
-  onStopImage,
   isLastAssistantMessage,
   isStreaming,
+  activeActivityState,
   language = "en",
   selectedModel,
   onApplyImageEdit,
@@ -69,7 +63,8 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
   const [copiedText, setCopiedText] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [editContent, setEditContent] = useState(message.content);
-  const [isThinkingExpanded, setIsThinkingExpanded] = useState(message.isThinkingOpen ?? true);
+  // Reasoning output (<think>) collapsed by default
+  const [isThinkingExpanded, setIsThinkingExpanded] = useState(message.isThinkingOpen ?? false);
   const [isUserExpanded, setIsUserExpanded] = useState(false);
   const [isLongUserMsg, setIsLongUserMsg] = useState(false);
   const [viewerImageUrl, setViewerImageUrl] = useState<string | null>(null);
@@ -79,7 +74,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
 
   const t = (key: Parameters<typeof getTranslation>[1]) => getTranslation(language, key);
   const isUser = message.role === "user";
-  const isRtl = isRtlText(message.content) || (language === "fa" && isRtlText(message.content));
+  const isRtl = isRtlText(message.content);
 
   useEffect(() => {
     if (isUser) {
@@ -87,8 +82,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
       if (lineCount > 10) {
         setIsLongUserMsg(true);
       } else if (userContentRef.current) {
-        const height = userContentRef.current.scrollHeight;
-        setIsLongUserMsg(height > 280);
+        setIsLongUserMsg(userContentRef.current.scrollHeight > 280);
       } else {
         setIsLongUserMsg(false);
       }
@@ -98,7 +92,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
   const handleCopyMessage = () => {
     navigator.clipboard.writeText(message.content);
     setCopiedText(true);
-    setTimeout(() => setCopiedText(false), 2000);
+    setTimeout(() => setCopiedText(false), 1800);
   };
 
   const handleDownloadImage = (url: string, filename?: string) => {
@@ -110,7 +104,6 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
     document.body.removeChild(a);
   };
 
-  // Auto-grow and focus logic for message editing
   useEffect(() => {
     if (isEditing && textareaRef.current) {
       const el = textareaRef.current;
@@ -154,43 +147,40 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
   return (
     <div
       id={`message-${message.id}`}
-      className={`group flex px-2 sm:px-4 py-2.5 my-1 transition-colors ${
-        isUser ? "justify-end" : "justify-start w-full"
-      }`}
+      className={`group flex w-full ${isUser ? "justify-end" : "justify-start"}`}
     >
-      {/* Message Body Container (Simplified: No AI avatar box, No redundant labels) */}
       <div
         className={`flex flex-col ${
           isUser
-            ? "items-end max-w-[88%] sm:max-w-[80%] md:max-w-[75%]"
+            ? "items-end max-w-[85%] sm:max-w-[78%]"
             : "items-start w-full max-w-full"
         }`}
       >
-        {/* User Attached Files Preview */}
+        {/* User Attachments */}
         {message.attachments && message.attachments.length > 0 && (
           <div className="flex flex-wrap gap-2 mb-2">
             {message.attachments.map((file) => (
               <div
                 key={file.id}
-                className="flex items-center gap-2 p-1.5 pr-2.5 rounded-xl bg-[var(--bg-secondary,#191a21)] border border-[var(--border-subtle,#1e2029)] text-xs text-[var(--text-secondary,#9ba3b2)] shadow-xs"
+                className="flex items-center gap-2 p-1.5 pe-2.5 rounded-[var(--radius-control)] bg-[var(--surface-raised)] border border-[var(--border)] text-[12px] text-[var(--text-2)]"
               >
                 {file.isImage && file.dataUrl ? (
                   <img
                     src={file.dataUrl}
                     alt={file.name}
                     onClick={() => setViewerImageUrl(file.dataUrl!)}
-                    className="w-10 h-10 object-cover rounded-lg cursor-pointer border border-[var(--border-subtle,#1e2029)] hover:opacity-80 transition-opacity"
+                    className="w-10 h-10 object-cover rounded-[6px] cursor-pointer hover:opacity-85 transition-opacity"
                   />
                 ) : (
-                  <div className="w-8 h-8 rounded-lg bg-[var(--bg-surface,#1f212a)] flex items-center justify-center text-[var(--accent-color,#818cf8)]">
-                    <FileText className="w-4 h-4" />
+                  <div className="w-8 h-8 rounded-[6px] bg-[var(--sidebar-hover)] flex items-center justify-center text-[var(--text-2)]">
+                    <FileText className="w-4 h-4" strokeWidth={1.6} />
                   </div>
                 )}
-                <div className="flex flex-col text-left rtl:text-right">
-                  <span className="font-medium text-[var(--text-primary,#e6e9f0)] truncate max-w-[140px] text-xs">
+                <div className="flex flex-col text-start">
+                  <span dir="auto" className="font-medium text-[var(--text)] truncate max-w-[140px]">
                     {file.name}
                   </span>
-                  <span className="text-[10px] text-[var(--text-muted,#6b7280)] font-mono">
+                  <span className="text-[11px] text-[var(--text-3)] font-mono tabular-nums">
                     {(file.size / 1024).toFixed(1)} KB
                   </span>
                 </div>
@@ -199,32 +189,54 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
           </div>
         )}
 
-        {/* Reasoning / Thinking Process Block (For Assistant) */}
+        {/* Reasoning ("Thinking") Section: live «قطره‌ها» droplets while reasoning, fades to «n ثانیه فکر کرد» when done */}
         {!isUser && message.thinkingContent && (
-          <div className="w-full mb-3 rounded-2xl bg-[var(--bg-secondary,#191a21)] border border-[var(--border-subtle,#1e2029)] overflow-hidden text-xs shadow-xs">
-            <button
-              onClick={() => setIsThinkingExpanded(!isThinkingExpanded)}
-              className="w-full flex items-center justify-between p-3 text-[11.5px] uppercase tracking-wider text-[var(--text-muted,#6b7280)] font-bold cursor-pointer hover:bg-[var(--bg-surface,#1f212a)] transition-colors"
-            >
-              <div className="flex items-center gap-2">
-                <Brain className="w-3.5 h-3.5 text-[var(--accent-color,#818cf8)] animate-pulse" />
-                <span>{t("thinkingProcess")}</span>
-                {message.thinkingTimeMs && (
-                  <span className="text-[10px] text-[var(--text-muted,#6b7280)] font-mono bg-[var(--bg-primary,#131418)] px-1.5 py-0.5 rounded">
-                    {(message.thinkingTimeMs / 1000).toFixed(1)}s
-                  </span>
-                )}
-              </div>
-              {isThinkingExpanded ? (
-                <ChevronDown className="w-3.5 h-3.5 text-[var(--text-muted,#6b7280)]" />
-              ) : (
-                <ChevronRight className="w-3.5 h-3.5 text-[var(--text-muted,#6b7280)] rtl:rotate-180" />
-              )}
-            </button>
+          <div className="w-full mb-3">
+            {(() => {
+              const isActivelyReasoning = Boolean(isStreaming && !message.content);
+              const durationLabel = message.thinkingTimeMs
+                ? formatElapsedSeconds(message.thinkingTimeMs, language)
+                : null;
+              const finishedLabel = durationLabel
+                ? language === "fa"
+                  ? `${durationLabel} فکر کرد`
+                  : `Thought for ${durationLabel}`
+                : language === "fa"
+                  ? "فکر کرد"
+                  : "Thought";
+
+              return (
+                <button
+                  type="button"
+                  onClick={() => setIsThinkingExpanded((prev) => !prev)}
+                  aria-expanded={isThinkingExpanded}
+                  className="inline-flex items-center gap-1.5 py-1 text-[13px] text-[var(--text-3)] hover:text-[var(--text)] transition-all duration-300 cursor-pointer"
+                >
+                  {isActivelyReasoning ? (
+                    <DropletsIndicator
+                      mode="thinking"
+                      startedAt={message.timestamp}
+                      language={language}
+                      compact
+                    />
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 animate-fadeIn">
+                      {isThinkingExpanded ? (
+                        <ChevronDown className="w-3.5 h-3.5 shrink-0" strokeWidth={1.6} />
+                      ) : (
+                        <ChevronRight className="w-3.5 h-3.5 shrink-0 rtl:rotate-180" strokeWidth={1.6} />
+                      )}
+                      <span className="tabular-nums">{finishedLabel}</span>
+                    </span>
+                  )}
+                </button>
+              );
+            })()}
+
             {isThinkingExpanded && (
               <div
-                dir={isRtlText(message.thinkingContent) ? "rtl" : "ltr"}
-                className="px-3.5 pb-3.5 pt-2 text-[13px] text-[var(--text-secondary,#9ba3b2)] italic leading-relaxed border-t border-[var(--border-subtle,#1e2029)]"
+                dir="auto"
+                className="mt-1.5 ps-4 border-s border-[var(--border)] text-[14px] text-[var(--text-2)] leading-[1.6] whitespace-pre-wrap break-words animate-fadeIn"
               >
                 {message.thinkingContent}
               </div>
@@ -232,35 +244,39 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
           </div>
         )}
 
-        {/* User Message Editing Mode */}
+        {/* Inline Edit Mode */}
         {isEditing ? (
-          <div className="w-full flex flex-col gap-2.5 p-3.5 bg-[var(--bg-surface,#1f212a)] rounded-2xl border border-[var(--border-color,#282a36)] shadow-xl animate-fadeIn transition-all">
+          <div className="w-full flex flex-col gap-2.5 p-3 bg-[var(--surface-raised)] rounded-[var(--radius-card)] border border-[var(--border-strong-token)] animate-fadeIn">
             <textarea
               ref={textareaRef}
               value={editContent}
               onChange={handleTextareaChange}
               onKeyDown={handleKeyDown}
-              dir={isRtl ? "rtl" : "ltr"}
-              placeholder="Edit your message..."
-              className="w-full bg-[var(--bg-primary,#131418)] text-[var(--text-primary,#e6e9f0)] p-3 rounded-xl border border-[var(--border-color,#282a36)] text-[14.5px] focus:outline-none focus:border-[var(--accent-color,#818cf8)] resize-none overflow-y-auto leading-relaxed max-h-[460px]"
+              dir="auto"
+              placeholder={language === "fa" ? "ویرایش پیام..." : "Edit your message..."}
+              className={`w-full bg-[var(--canvas)] text-[var(--text)] p-3 rounded-[var(--radius-control)] border border-[var(--border)] focus:border-[var(--focus-border)] text-[15px] leading-[1.6] resize-none overflow-y-auto max-h-[460px] ${
+                isRtl ? "font-vazir" : "font-sans-ui"
+              }`}
             />
-            <div className="flex items-center justify-between pt-1">
-              <span className="text-[11px] text-[var(--text-muted,#6b7280)] font-mono hidden sm:inline">
-                Ctrl + Enter to save • Esc to cancel
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[12px] text-[var(--text-3)] hidden sm:inline">
+                {language === "fa" ? "Ctrl + Enter ذخیره · Esc لغو" : "Ctrl + Enter to save · Esc to cancel"}
               </span>
-              <div className="flex items-center gap-2 ml-auto rtl:ml-0 rtl:mr-auto">
+              <div className="flex items-center gap-2 ms-auto">
                 <button
+                  type="button"
                   onClick={() => {
                     setIsEditing(false);
                     setEditContent(message.content);
                   }}
-                  className="px-3 py-1.5 rounded-xl text-xs font-medium text-[var(--text-secondary,#9ba3b2)] hover:text-[var(--text-primary,#e6e9f0)] hover:bg-[var(--btn-bg,#1c1e27)] transition-colors cursor-pointer"
+                  className="px-3 py-1.5 rounded-[var(--radius-control)] text-[13px] text-[var(--text-2)] hover:text-[var(--text)] hover:bg-[var(--sidebar-hover)] transition-colors cursor-pointer"
                 >
                   {t("cancel")}
                 </button>
                 <button
+                  type="button"
                   onClick={handleSaveEdit}
-                  className="px-4 py-1.5 rounded-xl text-xs bg-[var(--accent-color,#818cf8)] hover:brightness-110 text-white font-bold shadow-xs transition-all cursor-pointer"
+                  className="px-3.5 py-1.5 rounded-[var(--radius-control)] text-[13px] font-medium bg-[var(--accent)] text-[var(--accent-ink)] hover:bg-[var(--accent-hover-token)] transition-colors cursor-pointer"
                 >
                   {t("saveAndResend")}
                 </button>
@@ -268,26 +284,23 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
             </div>
           </div>
         ) : isUser ? (
-          /* User Message Bubble */
-          <div className="bg-[var(--bg-user-msg,#222530)] border border-[var(--border-color,#313547)] px-4.5 py-3 rounded-2xl rounded-tr-sm rtl:rounded-tr-2xl rtl:rounded-tl-sm text-[var(--text-primary,#f3f4f6)] text-[16px] sm:text-[15px] leading-relaxed shadow-sm">
-            {/* Reply / Reference indicator above message if this is an image edit request */}
+          /* User Message: Soft Rounded Bubble */
+          <div className="bg-[var(--bg-user-msg)] border border-[var(--border-subtle-token)] px-4 py-2.5 rounded-[var(--radius-card)] text-[var(--user-msg-text)] text-[16px] sm:text-[15px] leading-[1.65]">
             {message.imageEditReference && (
-              <div
-                className="flex items-center gap-2.5 mb-2.5 p-1.5 px-2.5 rounded-xl bg-black/30 border-l-2 rtl:border-l-0 rtl:border-r-2 border-[var(--accent-color,#818cf8)] border border-white/10 text-sm sm:text-xs shadow-xs"
-              >
+              <div className="flex items-center gap-2.5 mb-2.5 p-2 rounded-[var(--radius-control)] bg-[var(--canvas)] border border-[var(--border)] text-[12px]">
                 <img
                   src={message.imageEditReference.sourceImageUrl}
                   alt="Source"
-                  className="w-10 h-10 object-cover rounded-lg border border-white/20 cursor-pointer hover:opacity-85 transition-opacity shrink-0"
+                  className="w-10 h-10 object-cover rounded-[6px] cursor-pointer hover:opacity-85 transition-opacity shrink-0"
                   onClick={() => setViewerImageUrl(message.imageEditReference!.sourceImageUrl)}
-                  title="Click to view source visual"
+                  title="View source image"
                 />
                 <div className="flex flex-col min-w-0">
-                  <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--accent-color,#818cf8)]">
-                    <ImageIcon className="w-3.5 h-3.5 shrink-0" />
+                  <div className="flex items-center gap-1.5 text-[12px] font-medium text-[var(--text)]">
+                    <ImageIcon className="w-3.5 h-3.5 text-[var(--text-3)] shrink-0" strokeWidth={1.6} />
                     <span>{language === "fa" ? "ویرایش بر روی تصویر" : "Editing image"}</span>
                   </div>
-                  <span className="text-[10px] text-[var(--text-muted,#9ca3af)] truncate font-mono">
+                  <span className="text-[11px] text-[var(--text-3)] truncate font-mono">
                     {message.imageEditReference.sourceTitle || "Source visual"}
                   </span>
                 </div>
@@ -296,170 +309,157 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
 
             <div
               ref={userContentRef}
-              dir={isRtl ? "rtl" : "ltr"}
-              className={`whitespace-pre-wrap break-words transition-all relative ${
+              dir="auto"
+              className={`whitespace-pre-wrap break-words relative ${
+                isRtl ? "font-vazir" : "font-sans-ui"
+              } ${
                 isLongUserMsg && !isUserExpanded ? "max-h-[260px] overflow-hidden" : "max-h-none"
               }`}
             >
               {message.content}
               {isLongUserMsg && !isUserExpanded && (
-                <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[var(--bg-user-msg,#222530)] to-transparent pointer-events-none" />
+                <div className="absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-[var(--bg-user-msg)] to-transparent pointer-events-none" />
               )}
             </div>
             {isLongUserMsg && (
               <button
                 type="button"
-                onClick={() => setIsUserExpanded(!isUserExpanded)}
-                className="mt-2 w-full pt-1.5 flex items-center justify-center gap-1.5 text-xs font-semibold text-[var(--accent-color,#818cf8)] hover:brightness-125 transition-colors cursor-pointer border-t border-[var(--border-subtle,#1e2029)]/80"
+                onClick={() => setIsUserExpanded((prev) => !prev)}
+                className="mt-2 pt-1.5 w-full flex items-center justify-center gap-1 text-[12px] text-[var(--text-2)] hover:text-[var(--text)] border-t border-[var(--border-subtle-token)] transition-colors cursor-pointer"
               >
                 <span>{isUserExpanded ? t("showLess") : t("showMore")}</span>
-                {isUserExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                {isUserExpanded ? (
+                  <ChevronUp className="w-3.5 h-3.5" strokeWidth={1.6} />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5" strokeWidth={1.6} />
+                )}
               </button>
             )}
           </div>
         ) : !isUser && message.imageGeneration ? (
-          /* ==========================================================================
-             IMAGE GENERATION CARD: Adapts cleanly to actual aspect ratio (Square, Portrait, Landscape)
-             ========================================================================== */
+          /* Image Generation Block */
           (() => {
             const genWidth = message.imageGeneration.width || 512;
             const genHeight = message.imageGeneration.height || 512;
             const aspect = genWidth / genHeight;
             const containerWidthClass =
               aspect > 1.15
-                ? "w-80 sm:w-[380px] max-w-full"
+                ? "w-80 sm:w-[420px] max-w-full"
                 : aspect < 0.85
-                ? "w-60 sm:w-68 max-w-full"
-                : "w-72 sm:w-80 max-w-full";
+                  ? "w-60 sm:w-72 max-w-full"
+                  : "w-72 sm:w-80 max-w-full";
 
             return (
-              <div className="flex flex-col items-start space-y-1.5 animate-fadeIn">
-                {/* Minimal Heading Above Container Aligned with Percentage */}
-                <div className={`flex items-center justify-between ${containerWidthClass} px-1 text-xs font-medium text-[var(--text-secondary,#9ba3b2)]`}>
+              <div className="flex flex-col items-start space-y-2 animate-fadeIn">
+                <div className={`flex items-center justify-between ${containerWidthClass} text-[13px] text-[var(--text-2)]`}>
                   <span>
                     {message.imageGeneration.status === "completed"
                       ? language === "fa"
                         ? "تصویر تولید شده"
                         : "Generated image"
                       : message.imageGeneration.status === "failed"
-                      ? language === "fa"
-                        ? "خطا در تولید تصویر"
-                        : "Generation failed"
-                      : language === "fa"
-                      ? "در حال تولید تصویر"
-                      : "Generating image"}
+                        ? language === "fa"
+                          ? "خطا در تولید تصویر"
+                          : "Generation failed"
+                        : language === "fa"
+                          ? "در حال تولید تصویر"
+                          : "Generating image"}
                   </span>
-
-                  {/* Progress Percentage only shown when defensible numerical progress exists */}
                   {hasDefensibleProgress && (
-                    <span className="font-mono text-xs font-semibold text-[var(--accent-color,#818cf8)]">
+                    <span className="text-[12px] text-[var(--text-3)] tabular-nums">
                       {message.imageGeneration.progress}%
                     </span>
                   )}
                 </div>
 
-                {/* Adaptive Aspect-Ratio Container (Same dimensions throughout generation & completion to prevent shifts) */}
                 <div
-                  className={`${containerWidthClass} rounded-2xl overflow-hidden relative shadow-md bg-neutral-950 flex items-center justify-center`}
+                  className={`${containerWidthClass} rounded-[var(--radius-card)] overflow-hidden relative bg-[var(--surface-raised)] border border-[var(--border)] flex items-center justify-center`}
                   style={{ aspectRatio: `${genWidth} / ${genHeight}` }}
                 >
                   {message.imageGeneration.status === "completed" && message.imageGeneration.imageUrl ? (
-                    /* Completed State: Real Generated Image In Same Aspect Ratio */
                     <img
                       src={message.imageGeneration.imageUrl}
                       alt="Generated visual output"
-                      className="w-full h-full object-contain cursor-pointer rounded-2xl hover:opacity-95 transition-opacity"
+                      className="w-full h-full object-contain cursor-pointer hover:opacity-95 transition-opacity"
                       onClick={() => setViewerImageUrl(message.imageGeneration!.imageUrl!)}
                     />
                   ) : (
-                    /* Generating State: ONLY softly animated, flowing colors */
-                    <div className="w-full h-full relative overflow-hidden bg-gradient-to-br from-[#12072b] via-[#080a14] to-[#041a20]">
-                      {/* Floating color 1 radial glow */}
-                      <div
-                        className="absolute -top-10 -left-10 w-52 h-52 rounded-full blur-3xl animate-flow-1"
-                        style={{ backgroundColor: "var(--image-gen-color-1, #9333ea)", opacity: 0.45 }}
-                      />
-                      {/* Floating color 2 radial glow */}
-                      <div
-                        className="absolute -bottom-10 -right-10 w-56 h-56 rounded-full blur-3xl animate-flow-2"
-                        style={{ backgroundColor: "var(--image-gen-color-2, #2563eb)", opacity: 0.45 }}
-                      />
-                      {/* Floating color 3 radial glow */}
-                      <div
-                        className="absolute top-1/4 left-1/4 w-44 h-44 rounded-full blur-3xl animate-flow-3"
-                        style={{ backgroundColor: "var(--image-gen-color-3, #06b6d4)", opacity: 0.4 }}
-                      />
-                      {/* Floating accent blending */}
-                      <div
-                        className="absolute bottom-1/4 left-1/3 w-36 h-36 rounded-full blur-2xl animate-flow-4"
-                        style={{ backgroundColor: "var(--image-gen-color-1, #9333ea)", opacity: 0.35 }}
-                      />
+                    <div className="w-full h-full flex items-center justify-center text-[13px] text-[var(--text-3)]">
+                      {message.imageGeneration.status === "failed"
+                        ? language === "fa"
+                          ? "تولید تصویر ناموفق بود"
+                          : "Unable to render image"
+                        : language === "fa"
+                          ? "در حال ساخت تصویر..."
+                          : "Rendering image..."}
                     </div>
                   )}
                 </div>
 
-                {/* Metadata & Controls Below Container */}
-                <div className={`${containerWidthClass} px-1 pt-1 space-y-1 text-[11px] text-[var(--text-muted,#777)] font-mono`}>
-                  <div className="flex items-center justify-between text-[11px]">
-                    <span className="truncate max-w-[210px] text-[var(--text-secondary,#aaa)] font-medium" title={message.imageGeneration.modelUsed}>
-                      {message.imageGeneration.modelUsed || "ComfyUI Checkpoint"}
+                <div className={`${containerWidthClass} space-y-1.5 text-[12px] text-[var(--text-3)]`}>
+                  <div className="flex items-center justify-between tabular-nums">
+                    <span className="truncate max-w-[220px]" title={message.imageGeneration.modelUsed}>
+                      {message.imageGeneration.modelUsed || "ComfyUI checkpoint"}
                     </span>
-                    <span className="text-neutral-500 shrink-0">{genWidth} × {genHeight}</span>
+                    <span className="shrink-0">{genWidth} × {genHeight}</span>
                   </div>
 
-                  {/* Graceful Limitation Explanation / Fallback Notice */}
                   {message.imageGeneration.warning && (
-                    <div className="p-2 rounded-xl bg-amber-950/30 border border-amber-800/40 text-amber-300 text-[10.5px] font-sans leading-relaxed">
+                    <div className="p-2.5 rounded-[var(--radius-control)] bg-[var(--surface-raised)] border border-[var(--border)] text-[var(--text-2)] text-[12px] leading-relaxed">
                       {message.imageGeneration.warning}
                     </div>
                   )}
 
                   {message.imageGeneration.enhancedPrompt && (
-                    <p className="text-[11px] text-[var(--text-muted,#888)] italic line-clamp-2 leading-relaxed">
+                    <p dir="auto" className="text-[12px] text-[var(--text-3)] line-clamp-2 leading-relaxed">
                       {message.imageGeneration.enhancedPrompt}
                     </p>
                   )}
 
-                  {/* Action Buttons for Completed State */}
                   {message.imageGeneration.status === "completed" && message.imageGeneration.imageUrl && (
-                    <div className="flex items-center gap-2 pt-1 font-sans">
+                    <div className="flex items-center gap-2 pt-0.5">
                       <button
+                        type="button"
                         onClick={() =>
                           handleDownloadImage(
                             message.imageGeneration!.imageUrl!,
                             `comfyui-${message.imageGeneration?.modelUsed || "gen"}-${Date.now()}.png`
                           )
                         }
-                        className="px-2.5 py-1 rounded-lg bg-[var(--btn-bg,#1c1e27)] hover:bg-[var(--btn-hover,#262834)] text-[var(--text-primary,#eee)] text-xs flex items-center gap-1.5 cursor-pointer transition-colors shadow-xs"
+                        className="px-2.5 py-1 rounded-[var(--radius-control)] border border-[var(--border)] text-[var(--text-2)] hover:text-[var(--text)] hover:bg-[var(--sidebar-hover)] text-[12px] flex items-center gap-1.5 cursor-pointer transition-colors"
                       >
-                        <Download className="w-3.5 h-3.5" />
-                        <span>Download</span>
+                        <Download className="w-3.5 h-3.5" strokeWidth={1.6} />
+                        <span>{language === "fa" ? "دانلود" : "Download"}</span>
                       </button>
                       {onRetryImage && (
                         <button
+                          type="button"
                           onClick={() => onRetryImage(message.id)}
-                          className="px-2.5 py-1 rounded-lg bg-[var(--btn-bg,#1c1e27)] hover:bg-[var(--btn-hover,#262834)] text-[var(--text-primary,#eee)] text-xs flex items-center gap-1.5 cursor-pointer transition-colors shadow-xs"
+                          className="px-2.5 py-1 rounded-[var(--radius-control)] border border-[var(--border)] text-[var(--text-2)] hover:text-[var(--text)] hover:bg-[var(--sidebar-hover)] text-[12px] flex items-center gap-1.5 cursor-pointer transition-colors"
                         >
-                          <RotateCw className="w-3.5 h-3.5" />
-                          <span>Retry</span>
+                          <RotateCw className="w-3.5 h-3.5" strokeWidth={1.6} />
+                          <span>{language === "fa" ? "تلاش مجدد" : "Retry"}</span>
                         </button>
                       )}
                     </div>
                   )}
 
-                  {/* Honest Failure Notice & Retry */}
                   {message.imageGeneration.status === "failed" && (
-                    <div className="pt-1 text-red-400 space-y-1 font-sans">
-                      <p className="text-[11.5px] leading-relaxed">
-                        {message.imageGeneration.error || "Generation failed. Verify ComfyUI connection and selected checkpoint."}
+                    <div className="pt-0.5 text-[var(--danger)] space-y-1.5">
+                      <p className="text-[13px] leading-relaxed">
+                        {message.imageGeneration.error ||
+                          (language === "fa"
+                            ? "تولید تصویر ناموفق بود. اتصال ComfyUI و مدل انتخاب‌شده را بررسی کنید."
+                            : "Generation failed. Verify ComfyUI connection and selected checkpoint.")}
                       </p>
                       {onRetryImage && (
                         <button
+                          type="button"
                           onClick={() => onRetryImage(message.id)}
-                          className="px-2.5 py-1 rounded-lg bg-red-950/60 hover:bg-red-900/80 text-red-200 text-xs flex items-center gap-1.5 cursor-pointer transition-colors"
+                          className="px-2.5 py-1 rounded-[var(--radius-control)] bg-[var(--danger-soft)] text-[var(--danger)] text-[12px] flex items-center gap-1.5 cursor-pointer transition-opacity hover:opacity-90"
                         >
-                          <RotateCw className="w-3.5 h-3.5" />
-                          <span>Retry generation</span>
+                          <RotateCw className="w-3.5 h-3.5" strokeWidth={1.6} />
+                          <span>{language === "fa" ? "تولید مجدد" : "Retry generation"}</span>
                         </button>
                       )}
                     </div>
@@ -469,26 +469,94 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
             );
           })()
         ) : (
-          /* Regular Assistant Text Response */
-          <div className="w-full text-[var(--text-primary,#f3f4f6)] text-[16px] sm:text-[15px] leading-relaxed space-y-3">
+          /* Assistant Message: Plain text, NO bubble */
+          <div className="w-full text-[var(--assistant-msg-text)] text-[16px] sm:text-[15px] leading-[1.65] space-y-3">
             {message.isError ? (
-              <div className="text-[var(--color-error,#f87171)] flex flex-col gap-1.5 p-3 rounded-xl bg-red-950/40 border border-red-800/60">
-                <span className="font-semibold text-xs uppercase tracking-wider">
+              <div className="p-3.5 rounded-[var(--radius-card)] bg-[var(--danger-soft)] border border-[var(--border)] flex flex-col gap-1">
+                <span className="font-medium text-[13px] text-[var(--danger)]">
                   {t("errorGenerating")}
                 </span>
-                <span className="text-xs text-[var(--color-error,#f87171)] opacity-90 leading-relaxed">
+                <span className="text-[14px] text-[var(--text-2)] leading-relaxed">
                   {message.errorMessage || message.content}
                 </span>
               </div>
+            ) : !message.content && isStreaming ? (
+              !message.thinkingContent ? (
+                <AIStatusIndicator
+                  activityState={activeActivityState || "generating"}
+                  language={language}
+                  variant="inline"
+                  startedAt={message.timestamp}
+                />
+              ) : null
             ) : (
               <div
-                dir={isRtl ? "rtl" : "ltr"}
-                className="markdown-body prose dark:prose-invert max-w-none break-words leading-relaxed"
+                dir="auto"
+                className={`markdown-body max-w-none break-words leading-[1.65] ${
+                  isRtl ? "font-vazir" : "font-sans-ui"
+                }`}
               >
                 <ReactMarkdown
                   remarkPlugins={[remarkGfm, remarkMath]}
                   rehypePlugins={[rehypeKatex]}
                   components={{
+                    p: ({ children }) => <p className="mb-3.5 last:mb-0 leading-[1.65]">{children}</p>,
+                    h1: ({ children }) => (
+                      <h1 className="font-serif-display text-[24px] font-medium mt-6 mb-2.5 text-[var(--text)] leading-snug">
+                        {children}
+                      </h1>
+                    ),
+                    h2: ({ children }) => (
+                      <h2 className="font-serif-display text-[20px] font-medium mt-5 mb-2 text-[var(--text)] leading-snug">
+                        {children}
+                      </h2>
+                    ),
+                    h3: ({ children }) => (
+                      <h3 className="text-[16px] font-semibold mt-4 mb-1.5 text-[var(--text)] leading-snug">
+                        {children}
+                      </h3>
+                    ),
+                    ul: ({ children }) => <ul className="list-disc ps-5 mb-3.5 space-y-1.5">{children}</ul>,
+                    ol: ({ children }) => <ol className="list-decimal ps-5 mb-3.5 space-y-1.5">{children}</ol>,
+                    li: ({ children }) => <li className="leading-[1.65]">{children}</li>,
+                    blockquote: ({ children }) => (
+                      <blockquote className="my-3.5 ps-4 border-s border-[var(--border-strong-token)] text-[var(--text-2)]">
+                        {children}
+                      </blockquote>
+                    ),
+                    hr: () => <hr className="my-5 border-0 border-t border-[var(--border-subtle-token)]" />,
+                    a: ({ href, children }) => (
+                      <a
+                        href={href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-[var(--link-color)] underline underline-offset-2 hover:opacity-80 transition-opacity"
+                      >
+                        {children}
+                      </a>
+                    ),
+                    table: ({ children }) => (
+                      <div className="my-4 overflow-x-auto rounded-[var(--radius-control)] border border-[var(--border)]">
+                        <table className="w-full text-[14px] border-collapse text-start tabular-nums">
+                          {children}
+                        </table>
+                      </div>
+                    ),
+                    thead: ({ children }) => (
+                      <thead className="bg-[var(--surface-raised)] border-b border-[var(--border)] text-[var(--text)]">
+                        {children}
+                      </thead>
+                    ),
+                    th: ({ children }) => (
+                      <th className="px-3 py-2 font-medium text-start border-b border-[var(--border-subtle-token)]">
+                        {children}
+                      </th>
+                    ),
+                    td: ({ children }) => (
+                      <td className="px-3 py-2 text-[var(--text-2)] border-b border-[var(--border-subtle-token)]">
+                        {children}
+                      </td>
+                    ),
                     code({ className, children, ...props }) {
                       const match = /language-(\w+)/.exec(className || "");
                       const isInline = !match && !String(children).includes("\n");
@@ -496,7 +564,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                       if (isInline) {
                         return (
                           <code
-                            className="bg-[var(--bg-secondary,#1c1e27)] text-[var(--accent-color,#818cf8)] font-mono text-[13px] px-1.5 py-0.5 rounded-md border border-[var(--border-subtle,#262834)]"
+                            className="bg-[var(--code-inline-bg)] text-[var(--code-inline-text)] font-mono text-[0.88em] px-1.5 py-0.5 rounded-[5px]"
                             {...props}
                           >
                             {children}
@@ -520,63 +588,66 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
           </div>
         )}
 
-        {/* Message Actions Bar on Hover (Preserving all actions) */}
-        {!isEditing && (
+        {/* Copy / Retry / Edit / Delete Icons (visible on hover, focus, and touch) */}
+        {!isEditing && !isStreaming && (
           <div
-            className={`flex items-center gap-1.5 mt-2 opacity-0 group-hover:opacity-100 transition-opacity ${
+            className={`flex items-center gap-0.5 mt-1.5 opacity-100 md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100 transition-opacity duration-[150ms] ${
               isUser ? "justify-end" : "justify-start"
             }`}
           >
             <button
+              type="button"
               onClick={handleCopyMessage}
-              className="p-1.5 rounded-lg hover:bg-[var(--btn-hover,#262834)] text-[var(--text-muted,#6b7280)] hover:text-[var(--text-primary,#e6e9f0)] transition-colors flex items-center gap-1 text-xs cursor-pointer"
-              title={t("copyMessage")}
+              className="p-1.5 rounded-[var(--radius-control)] hover:bg-[var(--sidebar-hover)] text-[var(--text-3)] hover:text-[var(--text)] transition-colors cursor-pointer"
+              title={copiedText ? t("copied") : t("copyMessage")}
+              aria-label={copiedText ? t("copied") : t("copyMessage")}
             >
               {copiedText ? (
-                <>
-                  <Check className="w-3.5 h-3.5 text-emerald-400" />
-                  <span className="text-emerald-400 text-[11px] font-medium">{t("copied")}</span>
-                </>
+                <Check className="w-3.5 h-3.5 text-[var(--text)]" strokeWidth={1.6} />
               ) : (
-                <Copy className="w-3.5 h-3.5" />
+                <Copy className="w-3.5 h-3.5" strokeWidth={1.6} />
               )}
             </button>
 
             {isUser && onEdit && (
               <button
+                type="button"
                 onClick={() => setIsEditing(true)}
-                className="p-1.5 rounded-lg hover:bg-[var(--btn-hover,#262834)] text-[var(--text-muted,#6b7280)] hover:text-[var(--text-primary,#e6e9f0)] transition-colors cursor-pointer"
+                className="p-1.5 rounded-[var(--radius-control)] hover:bg-[var(--sidebar-hover)] text-[var(--text-3)] hover:text-[var(--text)] transition-colors cursor-pointer"
                 title={t("editMessage")}
+                aria-label={t("editMessage")}
               >
-                <Edit2 className="w-3.5 h-3.5" />
+                <Edit2 className="w-3.5 h-3.5" strokeWidth={1.6} />
               </button>
             )}
 
-            {!isUser && onRetry && isLastAssistantMessage && !isStreaming && (
+            {!isUser && onRetry && isLastAssistantMessage && (
               <button
+                type="button"
                 onClick={() => onRetry(message.id)}
-                className="p-1.5 rounded-lg hover:bg-[var(--btn-hover,#262834)] text-[var(--text-muted,#6b7280)] hover:text-emerald-400 transition-colors flex items-center gap-1 text-xs cursor-pointer"
+                className="p-1.5 rounded-[var(--radius-control)] hover:bg-[var(--sidebar-hover)] text-[var(--text-3)] hover:text-[var(--text)] transition-colors cursor-pointer"
                 title={t("regenerateResponse")}
+                aria-label={t("regenerateResponse")}
               >
-                <RotateCw className="w-3.5 h-3.5" />
-                <span className="text-[11px]">{t("regenerateResponse")}</span>
+                <RotateCw className="w-3.5 h-3.5" strokeWidth={1.6} />
               </button>
             )}
 
             {onDelete && (
               <button
+                type="button"
                 onClick={() => onDelete(message.id)}
-                className="p-1.5 rounded-lg hover:bg-[var(--btn-hover,#262834)] text-[var(--text-muted,#6b7280)] hover:text-rose-400 transition-colors cursor-pointer"
+                className="p-1.5 rounded-[var(--radius-control)] hover:bg-[var(--danger-soft)] text-[var(--text-3)] hover:text-[var(--danger)] transition-colors cursor-pointer"
                 title={t("deleteMessage")}
+                aria-label={t("deleteMessage")}
               >
-                <Trash2 className="w-3.5 h-3.5" />
+                <Trash2 className="w-3.5 h-3.5" strokeWidth={1.6} />
               </button>
             )}
           </div>
         )}
       </div>
 
-      {/* Dedicated Full-featured Image Viewer and Editor Modal */}
       {viewerImageUrl && (
         <ImageViewerModal
           imageUrl={viewerImageUrl}

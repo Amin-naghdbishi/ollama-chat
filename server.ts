@@ -460,8 +460,22 @@ async function startServer() {
   // Setup Vite middleware in dev or static files in production
   if (process.env.NODE_ENV !== "production") {
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: { middlewareMode: true, hmr: false, ws: false },
       appType: "spa",
+      plugins: [
+        {
+          name: "disable-hmr-client-ws",
+          enforce: "post",
+          transform(code, id) {
+            if (id.includes("vite/dist/client/client.mjs")) {
+              return code.replace(
+                "transport.connect(createHMRHandler(handleMessage));",
+                "/* HMR WebSocket disabled in middleware mode */"
+              );
+            }
+          },
+        },
+      ],
     });
     app.use(vite.middlewares);
   } else {
@@ -472,22 +486,15 @@ async function startServer() {
     });
   }
 
-  // Start listening on IPv6 dual-stack (which accepts both IPv6 and IPv4) with fallback
-  const HOST = process.env.HOST || "::";
+  // Start listening on 0.0.0.0 so the server is accessible in container environments
+  const HOST = process.env.HOST || "0.0.0.0";
 
   const server = app.listen(PORT, HOST, () => {
-    console.log(`Ollama Chat server running on [${HOST}]:${PORT} (supporting IPv4 and IPv6)`);
+    console.log(`Ollama Chat server running on http://${HOST}:${PORT}`);
   });
 
   server.on("error", (err: any) => {
-    if (err.code === "EADDRNOTAVAIL" || err.code === "EAFNOSUPPORT") {
-      console.warn("IPv6 not available on this host, falling back to 0.0.0.0 IPv4 listener...");
-      app.listen(PORT, "0.0.0.0", () => {
-        console.log(`Ollama Chat server running on http://0.0.0.0:${PORT} (IPv4)`);
-      });
-    } else {
-      console.error("Server error:", err);
-    }
+    console.error("Server error:", err);
   });
 }
 

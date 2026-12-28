@@ -142,10 +142,10 @@ export function detectRecallIntent(query: string): RecallIntentInfo {
   const targetEntities: string[] = [];
 
   const entityKeywords = [
-    "orbit", "project", "codename", "provider", "dns", "ollama", "architecture", "model",
+    "project", "codename", "provider", "dns", "ollama", "architecture", "model",
     "theme", "database", "api", "port", "config", "token", "context", "auth", "redis",
     "docker", "button", "constraint", "requirement", "postgresql", "openrouter", "sqlite",
-    "پروژه", "اورورا", "پرووایدر", "معماری", "اولاما", "پایگاه داده", "دیتابیس", "تنظیمات", "دکمه",
+    "پروژه", "پرووایدر", "معماری", "اولاما", "پایگاه داده", "دیتابیس", "تنظیمات", "دکمه",
   ];
 
   for (const ek of entityKeywords) {
