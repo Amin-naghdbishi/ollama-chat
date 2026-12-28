@@ -8,7 +8,7 @@ interface BrandLogoProps {
 /**
  * Custom Minimal Blue Llama application logo.
  */
-export const BrandLogo: React.FC<BrandLogoProps> = ({ className = "", size = 50 }) => {
+export const BrandLogo: React.FC<BrandLogoProps> = ({ className = "", size = 40 }) => {
   return (
     <img
       src="/logo.png"
@@ -16,8 +16,7 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({ className = "", size = 50 
       width={size}
       height={size}
       draggable={false}
-      className={`object-contain rounded-[12px] select-none ${className}`}
-      style={{ width: size, height: size }}
+      className={`object-contain rounded-[10px] select-none ${className}`}
     />
   );
 };
