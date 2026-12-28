@@ -112,6 +112,29 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
     };
   }, [isPlusMenuOpen]);
 
+  // Keep textarea focused & mobile keyboard open when tapping non-input areas
+  useEffect(() => {
+    const keepFocusOnNonInputTap = (e: PointerEvent) => {
+      const textarea = textareaRef.current;
+      if (!textarea || document.activeElement !== textarea) return;
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      // Allow switching focus to another real input/textarea/select/contenteditable
+      if (
+        target === textarea ||
+        target.closest("input, textarea, select, [contenteditable='true']")
+      ) {
+        return;
+      }
+      // Prevent blur on buttons, menus, and blank background taps so keyboard never flickers
+      e.preventDefault();
+    };
+    document.addEventListener("pointerdown", keepFocusOnNonInputTap, true);
+    return () => {
+      document.removeEventListener("pointerdown", keepFocusOnNonInputTap, true);
+    };
+  }, []);
+
   const t = (key: Parameters<typeof getTranslation>[1]) => getTranslation(language, key);
   const inputIsRtl = isRtlText(input) || (language === "fa" && !input.trim());
 
@@ -520,6 +543,8 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             <div className="relative shrink-0" ref={plusMenuRef}>
               <button
                 type="button"
+                onPointerDown={(e) => e.preventDefault()}
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => setIsPlusMenuOpen((prev) => !prev)}
                 disabled={isCompressing}
                 className={`w-8 h-8 rounded-[var(--radius-control)] flex items-center justify-center border border-[var(--border)] text-[var(--text-2)] hover:text-[var(--text)] hover:bg-[var(--sidebar-hover)] transition-colors duration-[150ms] cursor-pointer disabled:opacity-40 ${
@@ -535,7 +560,11 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               </button>
 
               {isPlusMenuOpen && (
-                <div className="glass-menu absolute bottom-full start-0 mb-2 w-56 rounded-[var(--radius-card)] bg-[var(--surface-raised)] border border-[var(--border)] p-1.5 z-50 flex flex-col gap-0.5 animate-fadeIn">
+                <div
+                  onPointerDown={(e) => e.preventDefault()}
+                  onMouseDown={(e) => e.preventDefault()}
+                  className="glass-menu absolute bottom-full start-0 mb-2 w-56 rounded-[var(--radius-card)] bg-[var(--surface-raised)] border border-[var(--border)] p-1.5 z-50 flex flex-col gap-0.5 animate-fadeIn"
+                >
                   <button
                     type="button"
                     onClick={() => {
@@ -561,7 +590,9 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                         if (textareaRef.current) textareaRef.current.style.height = "44px";
                       } else {
                         setIsDirectImageMode(true);
-                        setTimeout(() => textareaRef.current?.focus(), 50);
+                        if (document.activeElement !== textareaRef.current) {
+                          textareaRef.current?.focus();
+                        }
                       }
                     }}
                     className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-[var(--radius-control)] text-[13px] text-[var(--text-2)] hover:text-[var(--text)] hover:bg-[var(--sidebar-hover)] transition-colors cursor-pointer text-start"
