@@ -841,108 +841,150 @@ samp {
 :root {
   --lg-px: 50%;
   --lg-py: 18%;
+  --lg-blur: 28px;
+  --lg-blur-clear: 14px;
+  --lg-saturate: 185%;
+  --lg-brightness: 1.04;
+  --lg-rim-top: rgba(255, 255, 255, 0.28);
+  --lg-rim-bottom: rgba(255, 255, 255, 0.08);
+  --lg-inner-fill: rgba(255, 255, 255, 0.07);
+  --lg-inner-fill-hover: rgba(255, 255, 255, 0.13);
+  --lg-shadow-soft: 0 8px 26px rgba(0, 0, 0, 0.18);
+  --lg-photo-scrim: rgba(0, 0, 0, 0.35);
 }
 
-/* Subtle glass shimmer overlay on main workspace when a photo is behind */
+html.light {
+  --lg-rim-top: rgba(255, 255, 255, 0.72);
+  --lg-rim-bottom: rgba(20, 20, 19, 0.07);
+  --lg-inner-fill: rgba(20, 20, 19, 0.05);
+  --lg-inner-fill-hover: rgba(20, 20, 19, 0.10);
+  --lg-shadow-soft: 0 6px 22px rgba(20, 20, 19, 0.10);
+}
+
+/* Layer 1 -> Background, Layer 2 -> Plain readable message content, Layer 3 -> Glass controls */
 html.liquid-glass body {
   background-color: var(--bg-primary);
 }
 
-html.liquid-glass .glass-surface,
+/* Regular Liquid Glass ONLY on chrome/navigation/overlays (sidebar, settings header, composer, menus, dialogs) */
 html.liquid-glass aside,
+html.liquid-glass .settings-header,
 html.liquid-glass .composer-shell,
-html.liquid-glass [role="dialog"] > div,
-html.liquid-glass .glass-menu {
-  backdrop-filter: blur(22px) saturate(185%) brightness(1.04);
-  -webkit-backdrop-filter: blur(22px) saturate(185%) brightness(1.04);
-  box-shadow: var(--lg-shadow);
+html.liquid-glass .glass-menu,
+html.liquid-glass [role="dialog"] > div {
+  backdrop-filter: blur(var(--lg-blur)) saturate(var(--lg-saturate)) brightness(var(--lg-brightness));
+  -webkit-backdrop-filter: blur(var(--lg-blur)) saturate(var(--lg-saturate)) brightness(var(--lg-brightness));
+  box-shadow:
+    inset 0 1px 0 var(--lg-rim-top),
+    inset 0 -1px 0 var(--lg-rim-bottom),
+    var(--lg-shadow-soft);
   background-image: linear-gradient(
-    145deg,
-    var(--lg-sheen) 0%,
+    180deg,
+    color-mix(in srgb, var(--lg-rim-top) 36%, transparent) 0%,
     transparent 38%,
-    transparent 74%,
-    rgba(255, 255, 255, 0.04) 100%
+    color-mix(in srgb, var(--lg-rim-bottom) 30%, transparent) 100%
   );
   transition: background-color 180ms var(--ease-calm),
     border-color 180ms var(--ease-calm),
     box-shadow 180ms var(--ease-calm);
 }
 
-/* Apply real optical lens edge refraction where Chromium SVG backdrop-filter is supported */
+/* Edge-only optical lens refraction where Chromium SVG backdrop-filter is supported */
 html.liquid-glass[data-glass-refract="svg"] .composer-shell,
-html.liquid-glass[data-glass-refract="svg"] .glass-surface,
 html.liquid-glass[data-glass-refract="svg"] .glass-menu,
 html.liquid-glass[data-glass-refract="svg"] [role="dialog"] > div {
-  backdrop-filter: url("#liquid-glass-refract") blur(16px) saturate(185%) brightness(1.05);
-  -webkit-backdrop-filter: blur(16px) saturate(185%) brightness(1.05);
+  backdrop-filter: url("#liquid-glass-refract") blur(calc(var(--lg-blur) * 0.65)) saturate(var(--lg-saturate)) brightness(var(--lg-brightness));
+  -webkit-backdrop-filter: blur(calc(var(--lg-blur) * 0.65)) saturate(var(--lg-saturate)) brightness(var(--lg-brightness));
+}
+
+/* Clear glass ONLY for small controls floating over photos (with ~35% scrim for legibility) */
+html.liquid-glass .glass-photo-control {
+  background-color: var(--lg-photo-scrim);
+  backdrop-filter: blur(var(--lg-blur-clear)) saturate(160%);
+  -webkit-backdrop-filter: blur(var(--lg-blur-clear)) saturate(160%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
 }
 
 /* Sidebar translucent floating glass panel */
 html.liquid-glass aside {
   border-color: var(--border) !important;
-  box-shadow:
-    inset -1px 0 0 var(--lg-rim-light),
-    0 8px 28px rgba(0, 0, 0, 0.16);
 }
 
-html.liquid-glass[dir="rtl"] aside {
-  box-shadow:
-    inset 1px 0 0 var(--lg-rim-light),
-    0 8px 28px rgba(0, 0, 0, 0.16);
-}
-
-/* Composer curved specular glass shell with pointer-reactive glint */
+/* Composer curved glass shell with pointer-reactive inner light glow */
 html.liquid-glass .composer-shell {
   position: relative;
-  border-color: var(--lg-rim-light);
+  border-color: color-mix(in srgb, var(--lg-rim-top) 55%, var(--border));
   background-image:
     radial-gradient(
-      420px circle at var(--lg-px) var(--lg-py),
-      var(--lg-sheen),
+      380px circle at var(--lg-px) var(--lg-py),
+      color-mix(in srgb, var(--lg-rim-top) 45%, transparent),
       transparent 60%
     ),
     linear-gradient(
       180deg,
-      rgba(255, 255, 255, 0.10) 0%,
-      transparent 40%,
-      rgba(255, 255, 255, 0.03) 100%
+      color-mix(in srgb, var(--lg-rim-top) 30%, transparent) 0%,
+      transparent 42%,
+      color-mix(in srgb, var(--lg-rim-bottom) 24%, transparent) 100%
     );
 }
 
-/* Interactive buttons inside Liquid Glass react smoothly with crisp rim highlights */
-html.liquid-glass .glass-control,
-html.liquid-glass button[aria-pressed],
-html.liquid-glass header button {
-  backdrop-filter: blur(14px) saturate(160%);
-  -webkit-backdrop-filter: blur(14px) saturate(160%);
-  box-shadow: inset 0 1px 0 var(--lg-rim-light);
+/* NO glass-on-glass: nested controls inside glass surfaces use a crisp translucent fill only */
+html.liquid-glass aside button,
+html.liquid-glass .composer-shell button,
+html.liquid-glass .glass-menu button,
+html.liquid-glass [role="dialog"] > div button {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
   transition: transform 140ms var(--ease-calm),
     background-color 150ms var(--ease-calm),
-    box-shadow 150ms var(--ease-calm),
     border-color 150ms var(--ease-calm);
 }
 
-html.liquid-glass .glass-control:active,
-html.liquid-glass button[aria-pressed]:active {
+html.liquid-glass .composer-shell button:hover,
+html.liquid-glass .glass-menu button:hover {
+  background-color: var(--lg-inner-fill-hover);
+}
+
+html.liquid-glass aside button:active,
+html.liquid-glass .composer-shell button:active,
+html.liquid-glass .glass-menu button:active,
+html.liquid-glass [role="dialog"] > div button:active {
   transform: scale(0.97);
 }
 
-/* Keep glass text razor-sharp and readable on complex backgrounds */
+/* Origin-anchored menu pop animation */
+.glass-menu {
+  transform-origin: top right;
+  animation: scaleIn var(--duration-fast) var(--ease-calm) forwards;
+}
+
+[dir="rtl"] .glass-menu {
+  transform-origin: top left;
+}
+
+/* Soft fade at top and bottom scroll edges so messages never clash under controls */
+html.liquid-glass .app-workspace > main,
+html.liquid-glass .app-workspace [data-scroll-area="true"] {
+  mask-image: linear-gradient(to bottom, transparent 0%, black 18px, black calc(100% - 18px), transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 18px, black calc(100% - 18px), transparent 100%);
+}
+
+/* High contrast text preservation on complex backgrounds */
 html.liquid-glass h1,
 html.liquid-glass h2,
 html.liquid-glass h3,
 html.liquid-glass .markdown-body {
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
 }
 
 html.light.liquid-glass h1,
 html.light.liquid-glass h2,
 html.light.liquid-glass h3,
 html.light.liquid-glass .markdown-body {
-  text-shadow: 0 1px 1px rgba(255, 255, 255, 0.35);
+  text-shadow: 0 1px 2px rgba(255, 255, 255, 0.5);
 }
 
-/* Keep Settings panes translucent in Liquid Glass mode so the background shows through softly */
+/* Keep Settings panes translucent in Liquid Glass mode */
 html.liquid-glass .settings-canvas,
 html.liquid-glass .app-workspace {
   background-color: var(--canvas);
@@ -979,14 +1021,18 @@ html[data-image-viewer-open="true"] .app-sidebar-wrapper {
   display: none !important;
 }
 
+/* Reduced transparency accessibility: nearly opaque solid surfaces */
 @media (prefers-reduced-transparency: reduce) {
-  html.liquid-glass .glass-surface,
   html.liquid-glass aside,
+  html.liquid-glass .settings-header,
   html.liquid-glass .composer-shell,
   html.liquid-glass [role="dialog"] > div,
-  html.liquid-glass .glass-menu {
+  html.liquid-glass .glass-menu,
+  html.liquid-glass .glass-photo-control {
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
+    background-image: none !important;
+    background-color: var(--surface-raised) !important;
   }
 }
 

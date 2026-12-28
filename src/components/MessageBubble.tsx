@@ -381,8 +381,49 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                 <div
                   className={`${containerWidthClass} rounded-[var(--radius-card)] overflow-hidden relative bg-[var(--surface-raised)] border border-[var(--border)] flex items-center justify-center`}
                   style={{ aspectRatio: `${genWidth} / ${genHeight}` }}
+                  onDoubleClick={() => {
+                    if (
+                      !isSnakeOpen &&
+                      message.imageGeneration?.status !== "completed" &&
+                      message.imageGeneration?.status !== "failed" &&
+                      message.imageGeneration?.status !== "interrupted"
+                    ) {
+                      setIsSnakeOpen(true);
+                    }
+                  }}
                 >
-                  {message.imageGeneration.status === "completed" && message.imageGeneration.imageUrl ? (
+                  {isSnakeOpen ? (
+                    <div className="relative w-full h-full">
+                      <SnakeMiniGame
+                        language={language}
+                        isImageReady={message.imageGeneration.status === "completed"}
+                        onExit={() => setIsSnakeOpen(false)}
+                      />
+                      {message.imageGeneration.status !== "completed" &&
+                        message.imageGeneration.status !== "failed" &&
+                        message.imageGeneration.status !== "interrupted" && (
+                          <div
+                            className="absolute inset-x-0 bottom-0 h-1.5 overflow-hidden z-30"
+                            style={{ backgroundColor: "color-mix(in srgb, var(--text) 12%, transparent)" }}
+                          >
+                            {hasDefensibleProgress ? (
+                              <div
+                                className="h-full transition-[width] duration-300 ease-out"
+                                style={{
+                                  width: `${Math.min(100, Math.max(2, message.imageGeneration.progress || 0))}%`,
+                                  backgroundColor: "var(--accent)",
+                                }}
+                              />
+                            ) : (
+                              <div
+                                className="h-full animate-img-indeterminate"
+                                style={{ backgroundColor: "var(--accent)" }}
+                              />
+                            )}
+                          </div>
+                        )}
+                    </div>
+                  ) : message.imageGeneration.status === "completed" && message.imageGeneration.imageUrl ? (
                     loadedFinalImg ? (
                       <img
                         src={message.imageGeneration.imageUrl}
@@ -454,35 +495,18 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                         }}
                       />
 
-                      {isSnakeOpen ? (
-                        <SnakeMiniGame
-                          language={language}
-                          onExit={() => setIsSnakeOpen(false)}
-                        />
-                      ) : (
-                        <div className="relative z-10 flex flex-col items-center gap-3 tabular-nums">
-                          {hasDefensibleProgress && (
-                            <div className="flex flex-col items-center gap-0.5">
-                              <span className="text-[24px] font-semibold font-mono text-[var(--text)] leading-none">
-                                {message.imageGeneration.progress}%
+                      {hasDefensibleProgress && (
+                        <div className="relative z-10 flex flex-col items-center gap-0.5 tabular-nums">
+                          <span className="text-[24px] font-semibold font-mono text-[var(--text)] leading-none">
+                            {message.imageGeneration.progress}%
+                          </span>
+                          {typeof message.imageGeneration.step === "number" &&
+                            typeof message.imageGeneration.totalSteps === "number" &&
+                            message.imageGeneration.totalSteps > 0 && (
+                              <span className="text-[11px] font-mono text-[var(--text-2)]">
+                                {message.imageGeneration.step} / {message.imageGeneration.totalSteps}
                               </span>
-                              {typeof message.imageGeneration.step === "number" &&
-                                typeof message.imageGeneration.totalSteps === "number" &&
-                                message.imageGeneration.totalSteps > 0 && (
-                                  <span className="text-[11px] font-mono text-[var(--text-2)]">
-                                    {message.imageGeneration.step} / {message.imageGeneration.totalSteps}
-                                  </span>
-                                )}
-                            </div>
-                          )}
-
-                          <button
-                            type="button"
-                            onClick={() => setIsSnakeOpen(true)}
-                            className="px-3 py-1 rounded-full bg-[var(--surface)]/80 border border-[var(--border)] text-[12px] text-[var(--text-2)] hover:text-[var(--text)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
-                          >
-                            {language === "fa" ? "بازی مار" : "Play Snake"}
-                          </button>
+                            )}
                         </div>
                       )}
 

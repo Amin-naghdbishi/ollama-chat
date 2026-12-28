@@ -586,73 +586,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
   if (isCollapsed) {
     return (
       <>
-        {/* Desktop Collapsed Rail */}
-        <aside className="hidden md:flex relative h-full bg-[var(--sidebar-bg)] border-e border-[var(--sidebar-border)] flex-col items-center justify-between py-3 w-14 shrink-0 select-none z-20 transition-all duration-[180ms]">
-          <div className="flex flex-col items-center gap-1.5 w-full px-2">
-            <button
-              type="button"
-              onClick={onToggleCollapse}
-              className="p-2 rounded-[var(--radius-control)] text-[var(--text-2)] hover:text-[var(--text)] hover:bg-[var(--sidebar-hover)] transition-colors duration-[150ms] cursor-pointer"
-              title={t("expandSidebar")}
-              aria-label={t("expandSidebar")}
-            >
-              <PanelLeft className="w-[18px] h-[18px] rtl:rotate-180" strokeWidth={1.6} />
-            </button>
-
-            <button
-              type="button"
-              onClick={onNewConversation}
-              className="p-2 rounded-[var(--radius-control)] text-[var(--text-2)] hover:text-[var(--text)] hover:bg-[var(--sidebar-hover)] transition-colors duration-[150ms] cursor-pointer"
-              title={t("newChat")}
-              aria-label={t("newChat")}
-            >
-              <Plus className="w-[18px] h-[18px]" strokeWidth={1.6} />
-            </button>
-
-            <button
-              type="button"
-              onClick={onOpenCommandPalette}
-              className="p-2 rounded-[var(--radius-control)] text-[var(--text-3)] hover:text-[var(--text)] hover:bg-[var(--sidebar-hover)] transition-colors duration-[150ms] cursor-pointer"
-              title={language === "fa" ? "جستجو" : "Search"}
-              aria-label={language === "fa" ? "جستجو" : "Search"}
-            >
-              <Search className="w-[18px] h-[18px]" strokeWidth={1.6} />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onOpenChats?.("all")}
-              className="p-2 rounded-[var(--radius-control)] text-[var(--text-3)] hover:text-[var(--text)] hover:bg-[var(--sidebar-hover)] transition-colors duration-[150ms] cursor-pointer"
-              title={language === "fa" ? "گفتگوها" : "Chats"}
-              aria-label={language === "fa" ? "گفتگوها" : "Chats"}
-            >
-              <MessageSquare className="w-[18px] h-[18px]" strokeWidth={1.6} />
-            </button>
-          </div>
-
-          <div className="flex flex-col items-center gap-1 w-full px-2">
-            {onOpenAccount && (
-              <button
-                type="button"
-                onClick={onOpenAccount}
-                className="p-2 rounded-[var(--radius-control)] text-[var(--text-3)] hover:text-[var(--text)] hover:bg-[var(--sidebar-hover)] transition-colors duration-[150ms] cursor-pointer"
-                title={accountLabel || (language === "fa" ? "حساب کاربری" : "Account")}
-                aria-label={accountLabel || (language === "fa" ? "حساب کاربری" : "Account")}
-              >
-                <User className="w-[18px] h-[18px]" strokeWidth={1.6} />
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={onOpenSettings}
-              className="p-2 rounded-[var(--radius-control)] text-[var(--text-3)] hover:text-[var(--text)] hover:bg-[var(--sidebar-hover)] transition-colors duration-[150ms] cursor-pointer"
-              title={t("settings")}
-              aria-label={t("settings")}
-            >
-              <Settings className="w-[18px] h-[18px]" strokeWidth={1.6} />
-            </button>
-          </div>
-        </aside>
+        {/* Desktop Collapsed: Claude-style floating expand icon only */}
+        <button
+          type="button"
+          onClick={onToggleCollapse}
+          className="hidden md:flex fixed top-2.5 start-3 z-30 p-2 rounded-[var(--radius-control)] text-[var(--text-2)] hover:text-[var(--text)] hover:bg-[var(--sidebar-hover)] transition-colors duration-[150ms] cursor-pointer"
+          title={t("expandSidebar")}
+          aria-label={t("expandSidebar")}
+        >
+          <PanelLeft className="w-[18px] h-[18px] rtl:rotate-180" strokeWidth={1.6} />
+        </button>
 
         {/* Mobile Sidebar Drawer */}
         {isMobileOpen && (

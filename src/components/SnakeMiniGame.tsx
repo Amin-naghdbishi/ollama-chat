@@ -3,6 +3,7 @@ import { RotateCcw } from "lucide-react";
 
 interface SnakeMiniGameProps {
   onExit?: () => void;
+  isImageReady?: boolean;
   language?: "en" | "fa";
 }
 
@@ -24,6 +25,7 @@ function randomFood(snake: Point[]): Point {
 
 export const SnakeMiniGame: React.FC<SnakeMiniGameProps> = ({
   onExit,
+  isImageReady = false,
   language = "en",
 }) => {
   const isFa = language === "fa";
@@ -167,17 +169,27 @@ export const SnakeMiniGame: React.FC<SnakeMiniGameProps> = ({
       onTouchEnd={handleTouchEnd}
     >
       {/* Header row */}
-      <div className="w-full max-w-[230px] flex items-center justify-between text-[11.5px] font-mono text-[var(--text-2)]">
-        <span className="tabular-nums">
-          {isFa ? `امتیاز: ${score}` : `Score: ${score}`}
+      <div className="w-full max-w-[230px] flex items-center justify-between gap-2 text-[11.5px] font-mono text-[var(--text-2)]">
+        <span className="tabular-nums truncate">
+          {isImageReady
+            ? isFa
+              ? "تصویر آماده است"
+              : "Image ready"
+            : isFa
+              ? `امتیاز: ${score}`
+              : `Score: ${score}`}
         </span>
         {onExit && (
           <button
             type="button"
             onClick={onExit}
-            className="px-1.5 py-0.5 rounded bg-[var(--surface)] border border-[var(--border)] text-[var(--text-3)] hover:text-[var(--text)] cursor-pointer text-[10.5px]"
+            className={`px-2 py-0.5 rounded-[6px] cursor-pointer text-[11px] font-medium transition-transform active:scale-[0.96] shrink-0 ${
+              isImageReady
+                ? "bg-[var(--accent)] text-[var(--accent-ink)]"
+                : "bg-[var(--surface)] border border-[var(--border)] text-[var(--text-2)] hover:text-[var(--text)]"
+            }`}
           >
-            {isFa ? "بستن" : "Close"}
+            {isFa ? "خروج" : "Exit"}
           </button>
         )}
       </div>
