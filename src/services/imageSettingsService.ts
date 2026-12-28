@@ -15,12 +15,26 @@ export function normalizeDigitsAndText(text: string): string {
 }
 
 /**
+ * Checks if a checkpoint is the bigLust 1.6 model (uses custom multi-stage workflow)
+ */
+export function isBigLustCheckpoint(ckptName?: string): boolean {
+  if (!ckptName) return false;
+  const lower = ckptName.toLowerCase();
+  return (
+    lower.includes("biglust1.6") ||
+    lower.includes("biglust_v16") ||
+    (lower.includes("biglust") && (lower.includes("1.6") || lower.includes("v16")))
+  );
+}
+
+/**
  * Checks if a checkpoint belongs to the SDXL / modern high-resolution architecture
  */
 export function isSdxlCheckpoint(ckptName?: string): boolean {
   if (!ckptName) return false;
   const lower = ckptName.toLowerCase();
   return (
+    isBigLustCheckpoint(ckptName) ||
     lower.includes("xl") ||
     lower.includes("sdxl") ||
     lower.includes("sd_xl") ||
@@ -35,6 +49,19 @@ export function isSdxlCheckpoint(ckptName?: string): boolean {
  * Returns default profile settings for a given checkpoint
  */
 export function getDefaultImageModelProfile(ckptName?: string): ImageModelProfile {
+  if (isBigLustCheckpoint(ckptName)) {
+    return {
+      width: 832,
+      height: 1216,
+      aspectRatio: "portrait",
+      qualityPreset: "highest",
+      steps: 50,
+      cfg: 7.0,
+      sampler: "dpmpp_2m_sde",
+      scheduler: "sgm_uniform",
+      negativePrompt: "score_1,score_2,score_3",
+    };
+  }
   const isXl = isSdxlCheckpoint(ckptName);
   return {
     width: isXl ? 1024 : 512,
@@ -179,12 +206,17 @@ export function resolveImageParameters(params: {
   ckptName?: string;
   savedProfile?: ImageModelProfile | null;
   language?: Language;
+  explicitWidth?: number;
+  explicitHeight?: number;
 }): ResolvedImageGenerationParams {
-  const { prompt, ckptName, savedProfile, language = "en" } = params;
+  const { prompt, ckptName, savedProfile, language = "en", explicitWidth, explicitHeight } = params;
 
   const isXl = isSdxlCheckpoint(ckptName);
   const defaults = savedProfile || getDefaultImageModelProfile(ckptName);
   const extracted = extractImageParametersFromPrompt(prompt);
+
+  const overrideW = typeof explicitWidth === "number" && explicitWidth >= 256 ? explicitWidth : extracted.width;
+  const overrideH = typeof explicitHeight === "number" && explicitHeight >= 256 ? explicitHeight : extracted.height;
 
   let finalAspectRatio: ImageAspectRatio = extracted.aspectRatio || defaults.aspectRatio || "square";
   let finalQualityPreset: ImageQualityPreset = extracted.qualityPreset || defaults.qualityPreset || "standard";
@@ -193,10 +225,10 @@ export function resolveImageParameters(params: {
   let warning: string | undefined;
 
   // 1. Resolve Aspect Ratio & Dimensions
-  if (extracted.width && extracted.height) {
+  if (overrideW && overrideH) {
     // User specified exact width and height
-    let w = Math.round(extracted.width / 8) * 8;
-    let h = Math.round(extracted.height / 8) * 8;
+    let w = Math.round(overrideW / 8) * 8;
+    let h = Math.round(overrideH / 8) * 8;
 
     // Checkpoint capability check: SD 1.5 vs SDXL
     if (!isXl) {

@@ -1,4 +1,5 @@
 import { ServicesStatusResponse, ServiceStatusInfo } from "../types";
+import { isBigLustCheckpoint } from "./imageSettingsService";
 
 export interface ComfyPromptResponse {
   prompt_id: string;
@@ -188,76 +189,90 @@ class ComfyApiService {
     const {
       checkpoint,
       prompt,
-      negativePrompt = "text, watermark, blurry, low quality, distortion, deformed, ugly, bad anatomy, bad hands, missing fingers",
-      width = 512,
-      height = 512,
-      steps = 20,
+      negativePrompt = isBigLustCheckpoint(checkpoint)
+        ? "score_1,score_2,score_3"
+        : "text, watermark, blurry, low quality, distortion, deformed, ugly, bad anatomy, bad hands, missing fingers",
+      width = isBigLustCheckpoint(checkpoint) ? 832 : 512,
+      height = isBigLustCheckpoint(checkpoint) ? 1216 : 512,
+      steps = isBigLustCheckpoint(checkpoint) ? 50 : 20,
       cfg = 7,
       seed = Math.floor(Math.random() * 1000000000),
       endpoint,
       clientId = `client_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
     } = params;
 
-    // Build standard text-to-image graph
-    const workflow = {
-      "3": {
-        class_type: "KSampler",
-        inputs: {
-          cfg,
-          denoise: 1,
-          latent_image: ["5", 0],
-          model: ["4", 0],
-          negative: ["7", 0],
-          positive: ["6", 0],
-          sampler_name: "euler",
-          scheduler: "normal",
-          seed,
-          steps,
-        },
-      },
-      "4": {
-        class_type: "CheckpointLoaderSimple",
-        inputs: {
-          ckpt_name: checkpoint,
-        },
-      },
-      "5": {
-        class_type: "EmptyLatentImage",
-        inputs: {
-          batch_size: 1,
-          height,
+    // Build custom comfyui-workflow-41146721 graph for bigLust 1.6 / v16 checkpoints,
+    // or standard text-to-image graph for all other checkpoints
+    const workflow = isBigLustCheckpoint(checkpoint)
+      ? this.buildBigLustWorkflow({
+          checkpoint,
+          prompt,
+          negativePrompt: negativePrompt?.trim() || "score_1,score_2,score_3",
           width,
-        },
-      },
-      "6": {
-        class_type: "CLIPTextEncode",
-        inputs: {
-          clip: ["4", 1],
-          text: prompt,
-        },
-      },
-      "7": {
-        class_type: "CLIPTextEncode",
-        inputs: {
-          clip: ["4", 1],
-          text: negativePrompt,
-        },
-      },
-      "8": {
-        class_type: "VAEDecode",
-        inputs: {
-          samples: ["3", 0],
-          vae: ["4", 2],
-        },
-      },
-      "9": {
-        class_type: "SaveImage",
-        inputs: {
-          filename_prefix: "OllamaChat",
-          images: ["8", 0],
-        },
-      },
-    };
+          height,
+          steps,
+          cfg,
+          seed,
+        })
+      : {
+          "3": {
+            class_type: "KSampler",
+            inputs: {
+              cfg,
+              denoise: 1,
+              latent_image: ["5", 0],
+              model: ["4", 0],
+              negative: ["7", 0],
+              positive: ["6", 0],
+              sampler_name: "euler",
+              scheduler: "normal",
+              seed,
+              steps,
+            },
+          },
+          "4": {
+            class_type: "CheckpointLoaderSimple",
+            inputs: {
+              ckpt_name: checkpoint,
+            },
+          },
+          "5": {
+            class_type: "EmptyLatentImage",
+            inputs: {
+              batch_size: 1,
+              height,
+              width,
+            },
+          },
+          "6": {
+            class_type: "CLIPTextEncode",
+            inputs: {
+              clip: ["4", 1],
+              text: prompt,
+            },
+          },
+          "7": {
+            class_type: "CLIPTextEncode",
+            inputs: {
+              clip: ["4", 1],
+              text: negativePrompt,
+            },
+          },
+          "8": {
+            class_type: "VAEDecode",
+            inputs: {
+              samples: ["3", 0],
+              vae: ["4", 2],
+            },
+          },
+          "9": {
+            class_type: "SaveImage",
+            inputs: {
+              filename_prefix: "OllamaChat",
+              images: ["8", 0],
+            },
+          },
+        };
 
     this.isGenerating = true;
 
@@ -292,6 +307,162 @@ class ComfyApiService {
       this.isGenerating = false;
       throw err;
     }
+  }
+
+  /**
+   * Build the custom two-stage workflow (comfyui-workflow-41146721)
+   * for bigLust1.6.safetensors / bigLust_v16.safetensors
+   */
+  buildBigLustWorkflow(params: {
+    checkpoint: string;
+    prompt: string;
+    negativePrompt?: string;
+    width?: number;
+    height?: number;
+    steps?: number;
+    cfg?: number;
+    seed?: number;
+  }): Record<string, any> {
+    const {
+      checkpoint,
+      prompt,
+      negativePrompt = "score_1,score_2,score_3",
+      width = 832,
+      height = 1216,
+      steps = 50,
+      cfg = 7,
+      seed = Math.floor(Math.random() * 1000000000),
+    } = params;
+
+    return {
+      "142": {
+        class_type: "CheckpointLoaderSimple",
+        inputs: {
+          ckpt_name: checkpoint,
+        },
+      },
+      "129": {
+        class_type: "CLIPSetLastLayer",
+        inputs: {
+          clip: ["142", 1],
+          stop_at_clip_layer: -2,
+        },
+      },
+      "6": {
+        class_type: "CLIPTextEncode",
+        inputs: {
+          clip: ["129", 0],
+          text: prompt,
+        },
+      },
+      "7": {
+        class_type: "CLIPTextEncode",
+        inputs: {
+          clip: ["129", 0],
+          text: negativePrompt,
+        },
+      },
+      "68": {
+        class_type: "EmptyLatentImage",
+        inputs: {
+          width,
+          height,
+          batch_size: 1,
+        },
+      },
+      "3": {
+        class_type: "KSampler",
+        inputs: {
+          model: ["142", 0],
+          positive: ["6", 0],
+          negative: ["7", 0],
+          latent_image: ["68", 0],
+          seed,
+          steps,
+          cfg,
+          sampler_name: "dpmpp_2m_sde",
+          scheduler: "sgm_uniform",
+          denoise: 1,
+        },
+      },
+      "8": {
+        class_type: "VAEDecode",
+        inputs: {
+          samples: ["3", 0],
+          vae: ["142", 2],
+        },
+      },
+      "54": {
+        class_type: "ImageScaleBy",
+        inputs: {
+          image: ["8", 0],
+          upscale_method: "lanczos",
+          scale_by: 1.3,
+        },
+      },
+      "53": {
+        class_type: "VAEEncode",
+        inputs: {
+          pixels: ["54", 0],
+          vae: ["142", 2],
+        },
+      },
+      "82": {
+        class_type: "PerturbedAttention",
+        inputs: {
+          model: ["142", 0],
+          scale: 3.5,
+          adaptive_scale: 0,
+          unet_block: "output",
+          unet_block_id: 0,
+          sigma_start: -1,
+          sigma_end: -1,
+          rescale: 0,
+          rescale_mode: "full",
+          unet_block_list: "",
+        },
+      },
+      "50": {
+        class_type: "KSampler",
+        inputs: {
+          model: ["82", 0],
+          positive: ["6", 0],
+          negative: ["7", 0],
+          latent_image: ["53", 0],
+          seed,
+          steps: 12,
+          cfg: 7,
+          sampler_name: "deis",
+          scheduler: "karras",
+          denoise: 0.4,
+        },
+      },
+      "52": {
+        class_type: "VAEDecode",
+        inputs: {
+          samples: ["50", 0],
+          vae: ["142", 2],
+        },
+      },
+      // Node 78 (downscale) is bypassed (mode: 4) in original workflow, so 52 feeds directly into 74
+      "74": {
+        class_type: "Image Film Grain",
+        inputs: {
+          image: ["52", 0],
+          density: 1,
+          intensity: 0.03,
+          highlights: 1,
+          supersample_factor: 1,
+        },
+      },
+      "51": {
+        class_type: "SaveImage",
+        inputs: {
+          filename_prefix: "OllamaChat_BigLust",
+          images: ["74", 0],
+        },
+      },
+    };
   }
 
   /**
@@ -528,6 +699,131 @@ class ComfyApiService {
   }
 
   /**
+   * Pre-open a ComfyUI WebSocket listener before calling /prompt so early
+   * progress frames are never missed.
+   */
+  openProgressSocket(params: {
+    clientId: string;
+    endpoint?: string;
+    totalSteps?: number;
+    onProgress?: (progress: { step: number; totalSteps: number; percent?: number }) => void;
+  }): { close: () => void; setPromptId: (id: string) => void } {
+    const { clientId, endpoint, totalSteps = 20, onProgress } = params;
+    if (typeof WebSocket === "undefined") {
+      return { close: () => {}, setPromptId: () => {} };
+    }
+
+    const cleanEndpoint = (endpoint || "http://127.0.0.1:8188").replace(/\/$/, "");
+    let activePromptId: string | null = null;
+    let closed = false;
+    let ws: WebSocket | null = null;
+    let triedFallback = false;
+
+    // Track per-node step counts so multi-stage workflows (e.g. bigLust node 3 + node 50)
+    // advance smoothly instead of jumping back to 0% between samplers
+    const nodeProgress = new Map<string, { value: number; max: number }>();
+    let lastEmitTime = 0;
+
+    const emitAggregated = (force = false) => {
+      const now = Date.now();
+      let sumVal = 0;
+      let sumMax = 0;
+      for (const entry of nodeProgress.values()) {
+        sumVal += entry.value;
+        sumMax += entry.max;
+      }
+      const effectiveMax = sumMax > 0 ? sumMax : totalSteps;
+      const percent = effectiveMax > 0
+        ? Math.min(100, Math.max(0, Math.round((sumVal / effectiveMax) * 100)))
+        : undefined;
+      if (force || now - lastEmitTime >= 120 || sumVal >= effectiveMax) {
+        lastEmitTime = now;
+        onProgress?.({ step: sumVal, totalSteps: effectiveMax, percent });
+      }
+    };
+
+    const connect = (baseHttpUrl: string) => {
+      if (closed) return;
+      try {
+        const wsBase = baseHttpUrl.replace(/^http/i, "ws");
+        const wsUrl = `${wsBase}/ws?clientId=${encodeURIComponent(clientId)}`;
+        ws = new WebSocket(wsUrl);
+
+        ws.onmessage = (event: MessageEvent) => {
+          try {
+            if (typeof event.data !== "string") return;
+            const msg = JSON.parse(event.data);
+
+            if (msg.type === "progress" && msg.data) {
+              const { value, max, prompt_id, node } = msg.data;
+              if (activePromptId && prompt_id && prompt_id !== activePromptId) return;
+              const key = String(node || "default");
+              const numVal = Math.max(0, Number(value) || 0);
+              const numMax = Math.max(1, Number(max) || totalSteps);
+              nodeProgress.set(key, { value: numVal, max: numMax });
+              emitAggregated(numVal === 0 || numVal >= numMax);
+              return;
+            }
+
+            if (msg.type === "progress_state" && msg.data?.nodes) {
+              const { prompt_id, nodes } = msg.data;
+              if (activePromptId && prompt_id && prompt_id !== activePromptId) return;
+              let updated = false;
+              for (const [nodeId, state] of Object.entries(nodes) as Array<[string, any]>) {
+                if (state && typeof state.max === "number" && state.max > 1) {
+                  nodeProgress.set(nodeId, {
+                    value: Math.max(0, Number(state.value) || 0),
+                    max: state.max,
+                  });
+                  updated = true;
+                }
+              }
+              if (updated) emitAggregated(false);
+              return;
+            }
+
+            if (msg.type === "executing" && msg.data?.node === null) {
+              if (activePromptId && msg.data.prompt_id && msg.data.prompt_id !== activePromptId) return;
+              onProgress?.({ step: totalSteps, totalSteps, percent: 100 });
+            }
+          } catch {
+            // Ignore binary preview frames
+          }
+        };
+
+        ws.onerror = () => {
+          if (!closed && !triedFallback) {
+            triedFallback = true;
+            const altUrl = cleanEndpoint.includes("127.0.0.1")
+              ? cleanEndpoint.replace("://127.0.0.1", "://localhost")
+              : cleanEndpoint.includes("localhost")
+              ? cleanEndpoint.replace("://localhost", "://127.0.0.1")
+              : null;
+            if (altUrl && altUrl !== baseHttpUrl) {
+              try { ws?.close(); } catch {}
+              connect(altUrl);
+            }
+          }
+        };
+      } catch {
+        // Polling fallback in trackPrompt handles completion
+      }
+    };
+
+    connect(cleanEndpoint);
+
+    return {
+      setPromptId: (id: string) => {
+        activePromptId = id;
+      },
+      close: () => {
+        closed = true;
+        try { ws?.close(); } catch {}
+      },
+    };
+  }
+
+  /**
    * Track prompt progress until image is saved and persist it
    */
   async trackPrompt(params: {
@@ -537,82 +833,19 @@ class ComfyApiService {
     endpoint?: string;
     onProgress?: (progress: { step: number; totalSteps: number; percent?: number }) => void;
     signal?: AbortSignal;
+    existingSocket?: { close: () => void; setPromptId: (id: string) => void };
   }): Promise<{ imageUrl: string; filename: string }> {
-    const { promptId, clientId, totalSteps = 20, endpoint, onProgress, signal } = params;
+    const { promptId, clientId, totalSteps = 20, endpoint, onProgress, signal, existingSocket } = params;
 
-    let ws: any = null;
-    let lastProgressTime = 0;
-    const cleanEndpoint = (endpoint || "http://127.0.0.1:8188").replace(/\/$/, "");
-
-    // Attempt WebSocket connection for real-time progress events from ComfyUI
-    if (typeof WebSocket !== "undefined") {
-      try {
-        const wsBase = cleanEndpoint.replace(/^http/i, "ws");
-        const wsClientId = clientId || promptId;
-        const wsUrl = `${wsBase}/ws?clientId=${encodeURIComponent(wsClientId)}`;
-        ws = new WebSocket(wsUrl);
-        ws.onmessage = (event: any) => {
-          try {
-            if (typeof event.data !== "string") return;
-            const msg = JSON.parse(event.data);
-
-            // Standard ComfyUI per-step progress event (same value/max printed in terminal)
-            if (msg.type === "progress" && msg.data) {
-              const { value, max, prompt_id } = msg.data;
-              if (!prompt_id || prompt_id === promptId) {
-                const numericMax = Number(max) || totalSteps;
-                const numericVal = Number(value) || 0;
-                const now = Date.now();
-                if (now - lastProgressTime >= 150 || numericVal === 0 || numericVal >= numericMax) {
-                  lastProgressTime = now;
-                  const percent = numericMax > 0
-                    ? Math.min(100, Math.max(0, Math.round((numericVal / numericMax) * 100)))
-                    : undefined;
-                  onProgress?.({ step: numericVal, totalSteps: numericMax, percent });
-                }
-              }
-              return;
-            }
-
-            // ComfyUI v0.3.x+ progress_state event
-            if (msg.type === "progress_state" && msg.data?.nodes) {
-              const { prompt_id, nodes } = msg.data;
-              if (!prompt_id || prompt_id === promptId) {
-                const nodeValues = Object.values(nodes) as Array<{ value?: number; max?: number; state?: string }>;
-                const runningNode = nodeValues.find((n) => n.state === "running" && (n.max || 0) > 1);
-                if (runningNode) {
-                  const numericVal = Number(runningNode.value) || 0;
-                  const numericMax = Number(runningNode.max) || totalSteps;
-                  const now = Date.now();
-                  if (now - lastProgressTime >= 150 || numericVal >= numericMax) {
-                    lastProgressTime = now;
-                    const percent = numericMax > 0
-                      ? Math.min(100, Math.max(0, Math.round((numericVal / numericMax) * 100)))
-                      : undefined;
-                    onProgress?.({ step: numericVal, totalSteps: numericMax, percent });
-                  }
-                }
-              }
-              return;
-            }
-
-            // Execution finished node === null
-            if (msg.type === "executing" && msg.data?.node === null) {
-              if (!msg.data.prompt_id || msg.data.prompt_id === promptId) {
-                onProgress?.({ step: totalSteps, totalSteps, percent: 100 });
-              }
-            }
-          } catch {
-            // Ignore binary preview buffers or non-JSON frames
-          }
-        };
-        ws.onerror = (err: any) => {
-          console.debug("ComfyUI WebSocket error (polling fallback active):", err);
-        };
-      } catch (wsErr) {
-        console.debug("ComfyUI WebSocket connection optional fallback:", wsErr);
-      }
-    }
+    const progressSocket = existingSocket
+      ? existingSocket
+      : this.openProgressSocket({
+          clientId: clientId || promptId,
+          endpoint,
+          totalSteps,
+          onProgress,
+        });
+    progressSocket.setPromptId(promptId);
 
     const maxPollAttempts = 300; // up to 5 minutes with lightweight 1s cadence
     let attempt = 0;
@@ -620,9 +853,7 @@ class ComfyApiService {
     try {
       while (attempt < maxPollAttempts) {
         if (signal?.aborted) {
-          if (ws) {
-            try { ws.close(); } catch {}
-          }
+          progressSocket.close();
           await this.interrupt(endpoint);
           throw new DOMException("Generation aborted by user", "AbortError");
         }
@@ -638,10 +869,11 @@ class ComfyApiService {
           const item = histData[promptId];
 
           if (item) {
-            // Check outputs for saved image
+            // Check outputs for saved image (prefer SaveImage / last node output)
             if (item.outputs) {
-              for (const nodeId of Object.keys(item.outputs)) {
-                const nodeOutput = item.outputs[nodeId];
+              const outputKeys = Object.keys(item.outputs);
+              for (let k = outputKeys.length - 1; k >= 0; k--) {
+                const nodeOutput = item.outputs[outputKeys[k]];
                 if (nodeOutput?.images && nodeOutput.images.length > 0) {
                   const img = nodeOutput.images[0];
                   const viewSubpath = `view?filename=${encodeURIComponent(img.filename)}&subfolder=${encodeURIComponent(img.subfolder || "")}&type=${encodeURIComponent(img.type || "output")}`;
@@ -685,9 +917,7 @@ class ComfyApiService {
                     console.warn("Failed to persist image to backend disk, falling back to direct URL:", e);
                   }
 
-                  if (ws) {
-                    try { ws.close(); } catch {}
-                  }
+                  progressSocket.close();
                   this.isGenerating = false;
                   return { imageUrl: persistentUrl, filename: img.filename };
                 }
@@ -695,9 +925,7 @@ class ComfyApiService {
             }
 
             if (item.status && item.status.completed) {
-              if (ws) {
-                try { ws.close(); } catch {}
-              }
+              progressSocket.close();
               this.isGenerating = false;
               throw new Error("ComfyUI generation completed but no output image was produced.");
             }
@@ -705,15 +933,11 @@ class ComfyApiService {
         }
       }
 
-      if (ws) {
-        try { ws.close(); } catch {}
-      }
+      progressSocket.close();
       this.isGenerating = false;
       throw new Error("ComfyUI generation timed out.");
     } catch (err) {
-      if (ws) {
-        try { ws.close(); } catch {}
-      }
+      progressSocket.close();
       this.isGenerating = false;
       throw err;
     }

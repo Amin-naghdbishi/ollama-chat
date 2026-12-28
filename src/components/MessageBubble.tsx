@@ -142,7 +142,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
 
   const hasDefensibleProgress =
     typeof message.imageGeneration?.progress === "number" &&
-    message.imageGeneration.progress > 0;
+    message.imageGeneration.progress >= 0;
 
   return (
     <div
@@ -394,71 +394,81 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                           : "Generation stopped"}
                     </div>
                   ) : (
-                    <div className="relative w-full h-full overflow-hidden flex flex-col items-center justify-center bg-[var(--surface-raised)] select-none">
-                      {/* Animated flowing aurora mesh */}
+                    <div
+                      className="relative w-full h-full overflow-hidden flex flex-col items-center justify-center select-none"
+                      style={{
+                        backgroundColor: "var(--surface-raised)",
+                      }}
+                    >
+                      {/* Theme-adaptive flowing aurora mesh */}
                       <div
                         aria-hidden="true"
-                        className="absolute -top-1/3 -left-1/3 w-3/4 h-3/4 rounded-full blur-3xl opacity-35 animate-flow-1"
-                        style={{ background: "radial-gradient(circle, var(--accent) 0%, transparent 70%)" }}
+                        className="absolute -top-1/3 -left-1/3 w-4/5 h-4/5 rounded-full blur-3xl opacity-45 animate-flow-1"
+                        style={{
+                          background: "radial-gradient(circle, var(--accent) 0%, transparent 72%)",
+                        }}
                       />
                       <div
                         aria-hidden="true"
-                        className="absolute -bottom-1/3 -right-1/4 w-3/4 h-3/4 rounded-full blur-3xl opacity-25 animate-flow-2"
-                        style={{ background: "radial-gradient(circle, #7c9ce0 0%, transparent 70%)" }}
+                        className="absolute -bottom-1/3 -right-1/4 w-4/5 h-4/5 rounded-full blur-3xl opacity-35 animate-flow-2"
+                        style={{
+                          background:
+                            "radial-gradient(circle, color-mix(in srgb, var(--accent) 55%, var(--text-2)) 0%, transparent 72%)",
+                        }}
                       />
                       <div
                         aria-hidden="true"
-                        className="absolute top-1/4 left-1/4 w-2/3 h-2/3 rounded-full blur-2xl opacity-20 animate-flow-3"
-                        style={{ background: "radial-gradient(circle, #c89be8 0%, transparent 70%)" }}
+                        className="absolute top-1/4 left-1/4 w-3/4 h-3/4 rounded-full blur-2xl opacity-30 animate-flow-3"
+                        style={{
+                          background:
+                            "radial-gradient(circle, color-mix(in srgb, var(--accent-hover-token) 65%, var(--surface-active)) 0%, transparent 72%)",
+                        }}
                       />
 
-                      {/* Subtle diagonal shimmer sweep */}
+                      {/* Subtle theme-adaptive shimmer sweep */}
                       <div
                         aria-hidden="true"
-                        className="absolute inset-0 bg-gradient-to-r from-transparent via-white/10 to-transparent animate-img-shimmer pointer-events-none"
+                        className="absolute inset-0 animate-img-shimmer pointer-events-none"
+                        style={{
+                          background:
+                            "linear-gradient(105deg, transparent 20%, color-mix(in srgb, var(--text) 10%, transparent) 50%, transparent 80%)",
+                        }}
                       />
 
-                      {/* Center status & real ComfyUI progress */}
-                      <div className="relative z-10 flex flex-col items-center gap-2 px-4 text-center">
-                        <div className="w-10 h-10 rounded-full border-2 border-[var(--accent)]/25 border-t-[var(--accent)] animate-spin" />
-                        <span className="text-[13px] font-medium text-[var(--text)]">
-                          {message.imageGeneration.status === "prompting"
-                            ? language === "fa"
-                              ? "در حال آماده‌سازی پرامپت..."
-                              : "Preparing prompt..."
-                            : message.imageGeneration.status === "queued"
-                              ? language === "fa"
-                                ? "در صف انتظار ComfyUI..."
-                                : "Queued in ComfyUI..."
-                              : language === "fa"
-                                ? "در حال ساخت تصویر..."
-                                : "Rendering image..."}
-                        </span>
-                        {hasDefensibleProgress && (
-                          <div className="flex flex-col items-center gap-0.5 tabular-nums">
-                            <span className="text-[20px] font-semibold font-mono text-[var(--text)] leading-none">
-                              {message.imageGeneration.progress}%
-                            </span>
-                            {typeof message.imageGeneration.step === "number" &&
-                              typeof message.imageGeneration.totalSteps === "number" &&
-                              message.imageGeneration.totalSteps > 0 && (
-                                <span className="text-[11px] font-mono text-[var(--text-3)]">
-                                  {language === "fa" ? "گام" : "Step"} {message.imageGeneration.step} / {message.imageGeneration.totalSteps}
-                                </span>
-                              )}
-                          </div>
-                        )}
-                      </div>
+                      {/* Clean numeric percentage only (no spinner, no Rendering text) */}
+                      {hasDefensibleProgress && (
+                        <div className="relative z-10 flex flex-col items-center gap-0.5 tabular-nums">
+                          <span className="text-[24px] font-semibold font-mono text-[var(--text)] leading-none">
+                            {message.imageGeneration.progress}%
+                          </span>
+                          {typeof message.imageGeneration.step === "number" &&
+                            typeof message.imageGeneration.totalSteps === "number" &&
+                            message.imageGeneration.totalSteps > 0 && (
+                              <span className="text-[11px] font-mono text-[var(--text-2)]">
+                                {message.imageGeneration.step} / {message.imageGeneration.totalSteps}
+                              </span>
+                            )}
+                        </div>
+                      )}
 
                       {/* Bottom progress bar */}
-                      <div className="absolute inset-x-0 bottom-0 h-1 bg-[var(--border)] overflow-hidden">
+                      <div
+                        className="absolute inset-x-0 bottom-0 h-1.5 overflow-hidden"
+                        style={{ backgroundColor: "color-mix(in srgb, var(--text) 12%, transparent)" }}
+                      >
                         {hasDefensibleProgress ? (
                           <div
-                            className="h-full bg-[var(--accent)] transition-all duration-300 ease-out"
-                            style={{ width: `${Math.min(100, Math.max(2, message.imageGeneration.progress || 0))}%` }}
+                            className="h-full transition-[width] duration-300 ease-out"
+                            style={{
+                              width: `${Math.min(100, Math.max(2, message.imageGeneration.progress || 0))}%`,
+                              backgroundColor: "var(--accent)",
+                            }}
                           />
                         ) : (
-                          <div className="h-full bg-[var(--accent)]/80 animate-img-indeterminate" />
+                          <div
+                            className="h-full animate-img-indeterminate"
+                            style={{ backgroundColor: "var(--accent)" }}
+                          />
                         )}
                       </div>
                     </div>

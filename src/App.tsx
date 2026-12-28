@@ -2011,19 +2011,58 @@ export default function App() {
         )
       );
 
-      // Phase 2: Submit to ComfyUI with actual configurable dimensions & sampling steps
+      // Phase 2: Pre-open WebSocket BEFORE submitting prompt so early progress frames are captured
       const comfyClientId = ComfyApi.generateClientId();
-      const promptRes = await ComfyApi.queuePrompt({
-        checkpoint: currentImageModel,
-        prompt: enhancedPrompt,
-        width: resolvedParams.width,
-        height: resolvedParams.height,
-        steps: resolvedParams.steps,
-        cfg: resolvedParams.cfg,
-        negativePrompt: savedImageProfile?.negativePrompt,
-        endpoint: settings.comfyUiEndpoint,
+      const progressCallback = ({ step, totalSteps, percent }: { step: number; totalSteps: number; percent?: number }) => {
+        setConversations((prev) =>
+          prev.map((c) =>
+            c.id === conversationId
+              ? {
+                  ...c,
+                  messages: c.messages.map((m) =>
+                    m.id === assistantMessageId
+                      ? {
+                          ...m,
+                          imageGeneration: {
+                            ...m.imageGeneration!,
+                            status: "processing",
+                            step,
+                            totalSteps,
+                            progress: percent,
+                          },
+                        }
+                      : m
+                  ),
+                }
+              : c
+          )
+        );
+      };
+      const comfySocket = ComfyApi.openProgressSocket({
         clientId: comfyClientId,
+        endpoint: settings.comfyUiEndpoint,
+        totalSteps: resolvedParams.steps,
+        onProgress: progressCallback,
       });
+
+      let promptRes;
+      try {
+        promptRes = await ComfyApi.queuePrompt({
+          checkpoint: currentImageModel,
+          prompt: enhancedPrompt,
+          width: resolvedParams.width,
+          height: resolvedParams.height,
+          steps: resolvedParams.steps,
+          cfg: resolvedParams.cfg,
+          negativePrompt: savedImageProfile?.negativePrompt,
+          endpoint: settings.comfyUiEndpoint,
+          clientId: comfyClientId,
+        });
+      } catch (qErr) {
+        comfySocket.close();
+        throw qErr;
+      }
+      comfySocket.setPromptId(promptRes.prompt_id);
 
       // Update message state: Processing
       setConversations((prev) =>
@@ -2066,31 +2105,8 @@ export default function App() {
         endpoint: settings.comfyUiEndpoint,
         totalSteps: resolvedParams.steps,
         signal: abortController.signal,
-        onProgress: ({ step, totalSteps, percent }) => {
-          setConversations((prev) =>
-            prev.map((c) =>
-              c.id === conversationId
-                ? {
-                    ...c,
-                    messages: c.messages.map((m) =>
-                      m.id === assistantMessageId
-                        ? {
-                            ...m,
-                            imageGeneration: {
-                              ...m.imageGeneration!,
-                              status: "processing",
-                              step,
-                              totalSteps,
-                              progress: percent,
-                            },
-                          }
-                        : m
-                    ),
-                  }
-                : c
-            )
-          );
-        },
+        existingSocket: comfySocket,
+        onProgress: progressCallback,
       });
 
       // Phase 4: Completed
@@ -2479,7 +2495,10 @@ export default function App() {
    * Bypasses Ollama and any text LLM completely in application logic.
    * Directly sends the exact user input prompt to ComfyUI.
    */
-  const executeDirectImageGeneration = async (promptText: string) => {
+  const executeDirectImageGeneration = async (
+    promptText: string,
+    sizeOptions?: { width?: number; height?: number }
+  ) => {
     if (!promptText.trim()) return;
 
     let currentConvId = activeConversationId;
@@ -2524,6 +2543,8 @@ export default function App() {
       ckptName: currentImageModel,
       savedProfile: savedImageProfile,
       language: settings.language,
+      explicitWidth: sizeOptions?.width,
+      explicitHeight: sizeOptions?.height,
     });
 
     const assistantMessage: ChatMessage = {
@@ -2619,17 +2640,56 @@ export default function App() {
       );
 
       const comfyDirectClientId = ComfyApi.generateClientId();
-      const promptRes = await ComfyApi.queuePrompt({
-        checkpoint: currentImageModel,
-        prompt: promptText, // Raw exact prompt without LLM modification
-        width: resolvedParams.width,
-        height: resolvedParams.height,
-        steps: resolvedParams.steps,
-        cfg: resolvedParams.cfg,
-        negativePrompt: savedImageProfile?.negativePrompt,
-        endpoint: settings.comfyUiEndpoint,
+      const directProgressCallback = ({ step, totalSteps, percent }: { step: number; totalSteps: number; percent?: number }) => {
+        setConversations((prev) =>
+          prev.map((c) =>
+            c.id === currentConvId
+              ? {
+                  ...c,
+                  messages: c.messages.map((m) =>
+                    m.id === assistantMsgId
+                      ? {
+                          ...m,
+                          imageGeneration: {
+                            ...m.imageGeneration!,
+                            status: "processing",
+                            step,
+                            totalSteps,
+                            progress: percent,
+                          },
+                        }
+                      : m
+                  ),
+                }
+              : c
+          )
+        );
+      };
+      const comfyDirectSocket = ComfyApi.openProgressSocket({
         clientId: comfyDirectClientId,
+        endpoint: settings.comfyUiEndpoint,
+        totalSteps: resolvedParams.steps,
+        onProgress: directProgressCallback,
       });
+
+      let promptRes;
+      try {
+        promptRes = await ComfyApi.queuePrompt({
+          checkpoint: currentImageModel,
+          prompt: promptText, // Raw exact prompt without LLM modification
+          width: resolvedParams.width,
+          height: resolvedParams.height,
+          steps: resolvedParams.steps,
+          cfg: resolvedParams.cfg,
+          negativePrompt: savedImageProfile?.negativePrompt,
+          endpoint: settings.comfyUiEndpoint,
+          clientId: comfyDirectClientId,
+        });
+      } catch (qErr) {
+        comfyDirectSocket.close();
+        throw qErr;
+      }
+      comfyDirectSocket.setPromptId(promptRes.prompt_id);
 
       setConversations((prev) =>
         prev.map((c) =>
@@ -2668,31 +2728,8 @@ export default function App() {
         endpoint: settings.comfyUiEndpoint,
         totalSteps: resolvedParams.steps,
         signal: abortController.signal,
-        onProgress: ({ step, totalSteps, percent }) => {
-          setConversations((prev) =>
-            prev.map((c) =>
-              c.id === currentConvId
-                ? {
-                    ...c,
-                    messages: c.messages.map((m) =>
-                      m.id === assistantMsgId
-                        ? {
-                            ...m,
-                            imageGeneration: {
-                              ...m.imageGeneration!,
-                              status: "processing",
-                              step,
-                              totalSteps,
-                              progress: percent,
-                            },
-                          }
-                        : m
-                    ),
-                  }
-                : c
-            )
-          );
-        },
+        existingSocket: comfyDirectSocket,
+        onProgress: directProgressCallback,
       });
 
       // Completed
@@ -2795,6 +2832,11 @@ export default function App() {
     }
     return null;
   }, [activeConversation]);
+
+  const activeImageProfile = useMemo(() => {
+    const ckpt = selectedImageModel || (imageModels.length > 0 ? imageModels[0] : undefined);
+    return Storage.getImageModelProfile(ckpt) || getDefaultImageModelProfile(ckpt);
+  }, [selectedImageModel, imageModels]);
 
   const bgBlurPx = ((backgroundSettings.blurPercent ?? DEFAULT_BACKGROUND_SETTINGS.blurPercent) / 100) * 40;
   const bgDimAlpha = ((backgroundSettings.dimPercent ?? DEFAULT_BACKGROUND_SETTINGS.dimPercent) / 100) * 0.85;
@@ -2954,6 +2996,8 @@ export default function App() {
                 <ChatComposer
                   onSendMessage={handleSendMessage}
                   onDirectImageGeneration={executeDirectImageGeneration}
+                  defaultImageWidth={activeImageProfile.width}
+                  defaultImageHeight={activeImageProfile.height}
                   onStopGeneration={handleStopGeneration}
                   isGenerating={isGenerating}
                   selectedModel={selectedModel}

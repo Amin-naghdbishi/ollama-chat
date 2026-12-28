@@ -21,7 +21,9 @@ import { Language, getTranslation, isRtlText } from "../lib/i18n";
 
 interface ChatComposerProps {
   onSendMessage: (content: string, attachments: FileAttachment[]) => void;
-  onDirectImageGeneration?: (prompt: string) => void;
+  onDirectImageGeneration?: (prompt: string, options?: { width?: number; height?: number }) => void;
+  defaultImageWidth?: number;
+  defaultImageHeight?: number;
   onStopGeneration: () => void;
   isGenerating: boolean;
   selectedModel: string | null;
@@ -55,6 +57,8 @@ interface ChatComposerProps {
 export const ChatComposer: React.FC<ChatComposerProps> = ({
   onSendMessage,
   onDirectImageGeneration,
+  defaultImageWidth,
+  defaultImageHeight,
   onStopGeneration,
   isGenerating,
   selectedModel,
@@ -76,6 +80,16 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   const [isCompressing, setIsCompressing] = useState(false);
   const [isPlusMenuOpen, setIsPlusMenuOpen] = useState(false);
   const [isDirectImageMode, setIsDirectImageMode] = useState(false);
+  const [imageWidth, setImageWidth] = useState<string>(String(defaultImageWidth || 832));
+  const [imageHeight, setImageHeight] = useState<string>(String(defaultImageHeight || 1216));
+
+  useEffect(() => {
+    if (defaultImageWidth) setImageWidth(String(defaultImageWidth));
+  }, [defaultImageWidth]);
+
+  useEffect(() => {
+    if (defaultImageHeight) setImageHeight(String(defaultImageHeight));
+  }, [defaultImageHeight]);
   const [replacingAttachmentId, setReplacingAttachmentId] = useState<string | null>(null);
   const [previewAttachment, setPreviewAttachment] = useState<FileAttachment | null>(null);
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
@@ -162,7 +176,13 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
 
     if (isDirectImageMode) {
       if (input.trim() && onDirectImageGeneration) {
-        onDirectImageGeneration(input.trim());
+        const parsedW = parseInt(imageWidth, 10);
+        const parsedH = parseInt(imageHeight, 10);
+        const opts =
+          !isNaN(parsedW) && !isNaN(parsedH) && parsedW >= 256 && parsedH >= 256
+            ? { width: parsedW, height: parsedH }
+            : undefined;
+        onDirectImageGeneration(input.trim(), opts);
       }
       setInput("");
       setAttachments([]);
@@ -416,19 +436,51 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
           </div>
         )}
 
-        {/* Direct Image Mode Active Notice */}
+        {/* Direct Image Mode Active Notice + Width/Height controls */}
         {isDirectImageMode && (
-          <div className="flex items-center gap-2 px-2.5 py-1 mb-2 rounded-[var(--radius-control)] bg-[var(--sidebar-hover)] border border-[var(--border)] text-[var(--text-2)] text-[12px] w-fit animate-fadeIn">
-            <ImageIcon className="w-3.5 h-3.5 shrink-0" strokeWidth={1.6} />
-            <span>{t("generateImage")}</span>
-            <button
-              type="button"
-              onClick={() => setIsDirectImageMode(false)}
-              className="p-0.5 text-[var(--text-3)] hover:text-[var(--text)] cursor-pointer"
-              aria-label="Cancel direct image mode"
+          <div className="flex flex-wrap items-center gap-2 mb-2 animate-fadeIn">
+            <div className="flex items-center gap-2 px-2.5 py-1 rounded-[var(--radius-control)] bg-[var(--sidebar-hover)] border border-[var(--border)] text-[var(--text-2)] text-[12px]">
+              <ImageIcon className="w-3.5 h-3.5 shrink-0" strokeWidth={1.6} />
+              <span>{t("generateImage")}</span>
+              <button
+                type="button"
+                onClick={() => setIsDirectImageMode(false)}
+                className="p-0.5 text-[var(--text-3)] hover:text-[var(--text)] cursor-pointer"
+                aria-label="Cancel direct image mode"
+              >
+                <X className="w-3 h-3" strokeWidth={1.6} />
+              </button>
+            </div>
+
+            <div
+              dir="ltr"
+              className="flex items-center gap-1.5 px-2 py-0.5 rounded-[var(--radius-control)] bg-[var(--surface)] border border-[var(--border)] text-[12px] text-[var(--text-2)]"
             >
-              <X className="w-3 h-3" strokeWidth={1.6} />
-            </button>
+              <input
+                type="number"
+                min={256}
+                max={2048}
+                step={8}
+                value={imageWidth}
+                onChange={(e) => setImageWidth(e.target.value)}
+                aria-label="Image width"
+                title={language === "fa" ? "عرض تصویر (px)" : "Width (px)"}
+                className="w-14 bg-transparent text-center font-mono text-[12px] text-[var(--text)] outline-none tabular-nums"
+              />
+              <span className="text-[var(--text-3)]">×</span>
+              <input
+                type="number"
+                min={256}
+                max={2048}
+                step={8}
+                value={imageHeight}
+                onChange={(e) => setImageHeight(e.target.value)}
+                aria-label="Image height"
+                title={language === "fa" ? "ارتفاع تصویر (px)" : "Height (px)"}
+                className="w-14 bg-transparent text-center font-mono text-[12px] text-[var(--text)] outline-none tabular-nums"
+              />
+              <span className="text-[10.5px] text-[var(--text-3)] font-mono">px</span>
+            </div>
           </div>
         )}
 
