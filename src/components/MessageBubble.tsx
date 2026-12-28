@@ -20,7 +20,7 @@ import { ChatMessage, AIActivityState, FileAttachment } from "../types";
 import { CodeBlock } from "./CodeBlock";
 import { AIStatusIndicator } from "./AIStatusIndicator";
 import { DropletsIndicator, formatElapsedSeconds } from "./DropletsIndicator";
-import { ImageViewerModal } from "./ImageViewerModal";
+import { ImageViewerModal, downloadImageReliable } from "./ImageViewerModal";
 import { SnakeMiniGame } from "./SnakeMiniGame";
 import { Language, getTranslation, isRtlText } from "../lib/i18n";
 
@@ -77,6 +77,28 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
 
   const userContentRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const imageFrameRef = useRef<HTMLDivElement>(null);
+
+  // Automatically load image only once it scrolls into view (no manual click, no bulk eager download)
+  useEffect(() => {
+    if (loadedFinalImg) return;
+    const el = imageFrameRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") {
+      setLoadedFinalImg(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setLoadedFinalImg(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "200px 0px" }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [loadedFinalImg, message.imageGeneration?.status]);
 
   const t = (key: Parameters<typeof getTranslation>[1]) => getTranslation(language, key);
   const isUser = message.role === "user";
@@ -102,12 +124,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
   };
 
   const handleDownloadImage = (url: string, filename?: string) => {
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = filename || `comfyui-${Date.now()}.png`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
+    void downloadImageReliable(url, filename || `comfyui-${Date.now()}.png`);
   };
 
   useEffect(() => {
@@ -379,6 +396,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                 </div>
 
                 <div
+                  ref={imageFrameRef}
                   className={`${containerWidthClass} rounded-[var(--radius-card)] overflow-hidden relative bg-[var(--surface-raised)] border border-[var(--border)] flex items-center justify-center`}
                   style={{ aspectRatio: `${genWidth} / ${genHeight}` }}
                   onDoubleClick={() => {
@@ -434,16 +452,9 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                         onClick={() => setViewerImageUrl(message.imageGeneration!.imageUrl!)}
                       />
                     ) : (
-                      <button
-                        type="button"
-                        onClick={() => setLoadedFinalImg(true)}
-                        className="w-full h-full flex flex-col items-center justify-center gap-2 text-[var(--text-2)] hover:text-[var(--text)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
-                      >
-                        <ImageIcon className="w-7 h-7 text-[var(--accent)]" strokeWidth={1.6} />
-                        <span className="text-[13px] font-medium">
-                          {language === "fa" ? "نمایش تصویر" : "Load image"}
-                        </span>
-                      </button>
+                      <div className="w-full h-full flex items-center justify-center text-[var(--text-3)] text-[12px]">
+                        <ImageIcon className="w-6 h-6 opacity-45" strokeWidth={1.5} />
+                      </div>
                     )
                   ) : message.imageGeneration.status === "failed" || message.imageGeneration.status === "interrupted" ? (
                     <div className="w-full h-full flex items-center justify-center text-[13px] text-[var(--text-3)] px-4 text-center">

@@ -22,6 +22,12 @@ interface SessionEntry {
   expiresAt: number;
 }
 
+interface SerializedSession {
+  userId: string;
+  encryptionKeyB64: string;
+  expiresAt: number;
+}
+
 interface EncryptedEnvelope {
   v: 1;
   alg: "aes-256-gcm";
@@ -31,13 +37,32 @@ interface EncryptedEnvelope {
 }
 
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
-const ACCOUNTS_DIR = path.join(process.cwd(), "data", "accounts");
+const BASE_DATA_DIR = process.env.OLLAMA_CHAT_DATA_DIR || path.join(process.cwd(), "data");
+const ACCOUNTS_DIR = path.join(BASE_DATA_DIR, "accounts");
 const USERS_FILE = path.join(ACCOUNTS_DIR, "users.json");
+const SESSIONS_FILE = path.join(ACCOUNTS_DIR, "sessions.enc");
+const SERVER_KEY_FILE = path.join(ACCOUNTS_DIR, ".server_key");
 
 function ensureDir() {
   if (!fs.existsSync(ACCOUNTS_DIR)) {
-    fs.mkdirSync(ACCOUNTS_DIR, { recursive: true });
+    fs.mkdirSync(ACCOUNTS_DIR, { recursive: true, mode: 0o700 });
   }
+}
+
+function getOrCreateServerKey(): Buffer {
+  ensureDir();
+  if (fs.existsSync(SERVER_KEY_FILE)) {
+    const raw = fs.readFileSync(SERVER_KEY_FILE, "utf8").trim();
+    const buf = Buffer.from(raw, "hex");
+    if (buf.length === 32) return buf;
+  }
+  const key = crypto.randomBytes(32);
+  fs.writeFileSync(SERVER_KEY_FILE, key.toString("hex"), { encoding: "utf8", mode: 0o600 });
+  return key;
+}
+
+function hashToken(token: string): string {
+  return crypto.createHash("sha256").update(token).digest("hex");
 }
 
 function loadUsers(): StoredUser[] {
@@ -117,14 +142,69 @@ function toPublicUser(user: StoredUser): PublicUser {
 
 class AccountStore {
   private sessions = new Map<string, SessionEntry>();
+  private sessionsLoaded = false;
+
+  private ensureSessionsLoaded() {
+    if (this.sessionsLoaded) return;
+    this.sessionsLoaded = true;
+    ensureDir();
+    if (!fs.existsSync(SESSIONS_FILE)) return;
+    try {
+      const serverKey = getOrCreateServerKey();
+      const raw = fs.readFileSync(SESSIONS_FILE, "utf8");
+      const envelope: EncryptedEnvelope = JSON.parse(raw);
+      const saved: Record<string, SerializedSession> = decryptJson(envelope, serverKey);
+      const now = Date.now();
+      for (const [tokenHash, entry] of Object.entries(saved || {})) {
+        if (entry && entry.expiresAt > now && entry.userId && entry.encryptionKeyB64) {
+          this.sessions.set(tokenHash, {
+            userId: entry.userId,
+            encryptionKey: Buffer.from(entry.encryptionKeyB64, "base64"),
+            expiresAt: entry.expiresAt,
+          });
+        }
+      }
+    } catch {
+      // Corrupt or rotated key; start with clean session table
+      this.sessions.clear();
+    }
+  }
+
+  private persistSessions() {
+    ensureDir();
+    try {
+      const serverKey = getOrCreateServerKey();
+      const serialized: Record<string, SerializedSession> = {};
+      const now = Date.now();
+      for (const [tokenHash, entry] of this.sessions.entries()) {
+        if (entry.expiresAt > now) {
+          serialized[tokenHash] = {
+            userId: entry.userId,
+            encryptionKeyB64: entry.encryptionKey.toString("base64"),
+            expiresAt: entry.expiresAt,
+          };
+        }
+      }
+      const envelope = encryptJson(serialized, serverKey);
+      const tmp = `${SESSIONS_FILE}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(envelope), { encoding: "utf8", mode: 0o600 });
+      fs.renameSync(tmp, SESSIONS_FILE);
+    } catch (err) {
+      console.warn("Failed to persist encrypted sessions:", err);
+    }
+  }
 
   private cleanupExpiredSessions() {
+    this.ensureSessionsLoaded();
     const now = Date.now();
-    for (const [token, entry] of this.sessions.entries()) {
+    let changed = false;
+    for (const [tokenHash, entry] of this.sessions.entries()) {
       if (entry.expiresAt <= now) {
-        this.sessions.delete(token);
+        this.sessions.delete(tokenHash);
+        changed = true;
       }
     }
+    if (changed) this.persistSessions();
   }
 
   register(params: {
@@ -134,6 +214,7 @@ class AccountStore {
     lastName?: string;
     initialData?: any;
   }): { user: PublicUser; token: string } {
+    this.ensureSessionsLoaded();
     const username = params.username.trim();
     const password = params.password;
 
@@ -174,16 +255,18 @@ class AccountStore {
     this.saveUserData(id, encryptionKey, params.initialData || {});
 
     const token = crypto.randomBytes(32).toString("hex");
-    this.sessions.set(token, {
+    this.sessions.set(hashToken(token), {
       userId: id,
       encryptionKey,
       expiresAt: Date.now() + SESSION_TTL_MS,
     });
+    this.persistSessions();
 
     return { user: toPublicUser(newUser), token };
   }
 
   login(params: { username: string; password: string }): { user: PublicUser; token: string } {
+    this.ensureSessionsLoaded();
     const username = params.username.trim();
     const password = params.password;
 
@@ -201,30 +284,34 @@ class AccountStore {
 
     const encryptionKey = deriveEncryptionKey(password, user.encSalt);
     const token = crypto.randomBytes(32).toString("hex");
-    this.sessions.set(token, {
+    this.sessions.set(hashToken(token), {
       userId: user.id,
       encryptionKey,
       expiresAt: Date.now() + SESSION_TTL_MS,
     });
+    this.persistSessions();
 
     return { user: toPublicUser(user), token };
   }
 
   logout(token?: string) {
+    this.ensureSessionsLoaded();
     if (token) {
-      this.sessions.delete(token);
+      const removed = this.sessions.delete(hashToken(token));
+      if (removed) this.persistSessions();
     }
   }
 
   getSession(token?: string): { user: PublicUser; encryptionKey: Buffer } | null {
     this.cleanupExpiredSessions();
     if (!token) return null;
-    const session = this.sessions.get(token);
+    const session = this.sessions.get(hashToken(token));
     if (!session) return null;
     const users = loadUsers();
     const user = users.find((u) => u.id === session.userId);
     if (!user) {
-      this.sessions.delete(token);
+      this.sessions.delete(hashToken(token));
+      this.persistSessions();
       return null;
     }
     return { user: toPublicUser(user), encryptionKey: session.encryptionKey };

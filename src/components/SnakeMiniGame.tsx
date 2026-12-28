@@ -10,8 +10,8 @@ interface SnakeMiniGameProps {
 type Point = { x: number; y: number };
 type Dir = "UP" | "DOWN" | "LEFT" | "RIGHT";
 
-const GRID = 14;
-const TICK_MS = 160;
+const GRID = 16;
+const TICK_MS = 155;
 
 function randomFood(snake: Point[]): Point {
   while (true) {
@@ -30,9 +30,9 @@ export const SnakeMiniGame: React.FC<SnakeMiniGameProps> = ({
 }) => {
   const isFa = language === "fa";
   const initialSnake: Point[] = [
-    { x: 7, y: 7 },
-    { x: 6, y: 7 },
-    { x: 5, y: 7 },
+    { x: 8, y: 8 },
+    { x: 7, y: 8 },
+    { x: 6, y: 8 },
   ];
 
   const [snake, setSnake] = useState<Point[]>(initialSnake);
@@ -43,11 +43,16 @@ export const SnakeMiniGame: React.FC<SnakeMiniGameProps> = ({
   const dirRef = useRef<Dir>("RIGHT");
   const nextDirRef = useRef<Dir>("RIGHT");
   const foodRef = useRef<Point>(food);
-  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const headRef = useRef<Point>(initialSnake[0]);
+  const boardRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     foodRef.current = food;
   }, [food]);
+
+  useEffect(() => {
+    if (snake[0]) headRef.current = snake[0];
+  }, [snake]);
 
   const setDirection = useCallback((newDir: Dir) => {
     const cur = dirRef.current;
@@ -64,12 +69,13 @@ export const SnakeMiniGame: React.FC<SnakeMiniGameProps> = ({
 
   const resetGame = useCallback(() => {
     const fresh: Point[] = [
-      { x: 7, y: 7 },
-      { x: 6, y: 7 },
-      { x: 5, y: 7 },
+      { x: 8, y: 8 },
+      { x: 7, y: 8 },
+      { x: 6, y: 8 },
     ];
     dirRef.current = "RIGHT";
     nextDirRef.current = "RIGHT";
+    headRef.current = fresh[0];
     const nextFood = randomFood(fresh);
     setSnake(fresh);
     setFood(nextFood);
@@ -78,7 +84,7 @@ export const SnakeMiniGame: React.FC<SnakeMiniGameProps> = ({
     setGameOver(false);
   }, []);
 
-  // Keyboard controls
+  // Keyboard controls (Arrow keys / WASD)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const k = e.key.toLowerCase();
@@ -114,7 +120,6 @@ export const SnakeMiniGame: React.FC<SnakeMiniGameProps> = ({
         else if (dirRef.current === "LEFT") nx -= 1;
         else if (dirRef.current === "RIGHT") nx += 1;
 
-        // Wrap around edges for a relaxed casual feel
         nx = (nx + GRID) % GRID;
         ny = (ny + GRID) % GRID;
 
@@ -138,19 +143,23 @@ export const SnakeMiniGame: React.FC<SnakeMiniGameProps> = ({
     return () => clearInterval(id);
   }, [gameOver]);
 
-  const handleTouchStart = (e: React.TouchEvent) => {
-    const t = e.touches[0];
-    if (t) touchStartRef.current = { x: t.clientX, y: t.clientY };
-  };
+  // Click / tap anywhere on the board to steer toward that point relative to the snake head
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (gameOver) return;
+    const target = e.target as HTMLElement;
+    if (target.closest("button")) return;
+    const rect = boardRef.current?.getBoundingClientRect();
+    if (!rect || rect.width === 0 || rect.height === 0) return;
 
-  const handleTouchEnd = (e: React.TouchEvent) => {
-    const start = touchStartRef.current;
-    const t = e.changedTouches[0];
-    touchStartRef.current = null;
-    if (!start || !t) return;
-    const dx = t.clientX - start.x;
-    const dy = t.clientY - start.y;
-    if (Math.abs(dx) < 16 && Math.abs(dy) < 16) return;
+    const clickX = (e.clientX - rect.left) / rect.width;
+    const clickY = (e.clientY - rect.top) / rect.height;
+    const headX = (headRef.current.x + 0.5) / GRID;
+    const headY = (headRef.current.y + 0.5) / GRID;
+
+    const dx = clickX - headX;
+    const dy = clickY - headY;
+    if (Math.abs(dx) < 0.02 && Math.abs(dy) < 0.02) return;
+
     if (Math.abs(dx) > Math.abs(dy)) {
       setDirection(dx > 0 ? "RIGHT" : "LEFT");
     } else {
@@ -160,48 +169,19 @@ export const SnakeMiniGame: React.FC<SnakeMiniGameProps> = ({
 
   return (
     <div
-      className="relative z-20 w-full h-full flex flex-col items-center justify-center p-3 gap-2 select-none"
+      ref={boardRef}
+      dir="ltr"
+      onPointerDown={handlePointerDown}
+      className="relative z-20 w-full h-full overflow-hidden select-none cursor-pointer"
       style={{
-        backgroundColor: "color-mix(in srgb, var(--surface-raised) 88%, transparent)",
+        backgroundColor: "color-mix(in srgb, var(--surface-raised) 92%, var(--canvas))",
         touchAction: "none",
       }}
-      onTouchStart={handleTouchStart}
-      onTouchEnd={handleTouchEnd}
     >
-      {/* Header row */}
-      <div className="w-full max-w-[230px] flex items-center justify-between gap-2 text-[11.5px] font-mono text-[var(--text-2)]">
-        <span className="tabular-nums truncate">
-          {isImageReady
-            ? isFa
-              ? "تصویر آماده است"
-              : "Image ready"
-            : isFa
-              ? `امتیاز: ${score}`
-              : `Score: ${score}`}
-        </span>
-        {onExit && (
-          <button
-            type="button"
-            onClick={onExit}
-            className={`px-2 py-0.5 rounded-[6px] cursor-pointer text-[11px] font-medium transition-transform active:scale-[0.96] shrink-0 ${
-              isImageReady
-                ? "bg-[var(--accent)] text-[var(--accent-ink)]"
-                : "bg-[var(--surface)] border border-[var(--border)] text-[var(--text-2)] hover:text-[var(--text)]"
-            }`}
-          >
-            {isFa ? "خروج" : "Exit"}
-          </button>
-        )}
-      </div>
-
-      {/* Board */}
+      {/* Full-bleed game grid */}
       <div
-        dir="ltr"
-        className="relative rounded-[var(--radius-control)] border border-[var(--border)] overflow-hidden"
+        className="w-full h-full"
         style={{
-          width: "min(72%, 224px)",
-          aspectRatio: "1 / 1",
-          backgroundColor: "color-mix(in srgb, var(--canvas) 75%, transparent)",
           display: "grid",
           gridTemplateColumns: `repeat(${GRID}, 1fr)`,
           gridTemplateRows: `repeat(${GRID}, 1fr)`,
@@ -217,8 +197,8 @@ export const SnakeMiniGame: React.FC<SnakeMiniGameProps> = ({
             <div
               key={idx}
               style={{
-                borderRadius: isFood ? "9999px" : isHead || isBody ? "2px" : "0",
-                margin: isFood ? "1.5px" : "0.5px",
+                borderRadius: isFood ? "9999px" : isHead || isBody ? "3px" : "0",
+                margin: isFood ? "15%" : "1px",
                 backgroundColor: isHead
                   ? "var(--accent)"
                   : isBody
@@ -226,66 +206,64 @@ export const SnakeMiniGame: React.FC<SnakeMiniGameProps> = ({
                   : isFood
                   ? "var(--text)"
                   : "transparent",
-                transition: "background-color 80ms linear",
+                transition: "background-color 70ms linear",
               }}
             />
           );
         })}
+      </div>
 
-        {gameOver && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/55 backdrop-blur-[1px]">
-            <span className="text-[13px] font-medium text-white">
-              {isFa ? "باختی!" : "Game Over"}
-            </span>
-            <button
-              type="button"
-              onClick={resetGame}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[var(--radius-control)] bg-[var(--accent)] text-[var(--accent-ink)] text-[11.5px] font-medium cursor-pointer"
-            >
-              <RotateCcw className="w-3 h-3" strokeWidth={1.8} />
-              <span>{isFa ? "دوباره" : "Retry"}</span>
-            </button>
-          </div>
+      {/* Floating minimal top HUD */}
+      <div
+        dir={isFa ? "rtl" : "ltr"}
+        className="absolute inset-x-0 top-0 p-2 flex items-center justify-between gap-2 pointer-events-none"
+      >
+        <span className="px-2 py-0.5 rounded-full bg-black/45 text-white/90 text-[11px] font-mono tabular-nums">
+          {isImageReady
+            ? isFa
+              ? "تصویر آماده است"
+              : "Image ready"
+            : isFa
+              ? `امتیاز: ${score}`
+              : `Score: ${score}`}
+        </span>
+
+        {onExit && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onExit();
+            }}
+            className={`pointer-events-auto px-2.5 py-0.5 rounded-full text-[11px] font-medium cursor-pointer transition-transform active:scale-[0.96] ${
+              isImageReady
+                ? "bg-[var(--accent)] text-[var(--accent-ink)]"
+                : "bg-black/45 text-white/90 hover:bg-black/65"
+            }`}
+          >
+            {isFa ? "خروج" : "Exit"}
+          </button>
         )}
       </div>
 
-      {/* Compact touch buttons for mobile */}
-      <div dir="ltr" className="grid grid-cols-3 gap-1 sm:hidden">
-        <div />
-        <button
-          type="button"
-          onClick={() => setDirection("UP")}
-          className="w-8 h-7 rounded bg-[var(--surface)] border border-[var(--border)] text-[var(--text-2)] text-[11px] active:bg-[var(--surface-active)]"
-          aria-label="Up"
+      {gameOver && (
+        <div
+          className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 bg-black/55 backdrop-blur-[2px]"
+          onPointerDown={(e) => e.stopPropagation()}
         >
-          ▲
-        </button>
-        <div />
-        <button
-          type="button"
-          onClick={() => setDirection("LEFT")}
-          className="w-8 h-7 rounded bg-[var(--surface)] border border-[var(--border)] text-[var(--text-2)] text-[11px] active:bg-[var(--surface-active)]"
-          aria-label="Left"
-        >
-          ◀
-        </button>
-        <button
-          type="button"
-          onClick={() => setDirection("DOWN")}
-          className="w-8 h-7 rounded bg-[var(--surface)] border border-[var(--border)] text-[var(--text-2)] text-[11px] active:bg-[var(--surface-active)]"
-          aria-label="Down"
-        >
-          ▼
-        </button>
-        <button
-          type="button"
-          onClick={() => setDirection("RIGHT")}
-          className="w-8 h-7 rounded bg-[var(--surface)] border border-[var(--border)] text-[var(--text-2)] text-[11px] active:bg-[var(--surface-active)]"
-          aria-label="Right"
-        >
-          ▶
-        </button>
-      </div>
+          <span className="text-[14px] font-medium text-white">
+            {isFa ? `پایان بازی · امتیاز ${score}` : `Game Over · ${score}`}
+          </span>
+          <button
+            type="button"
+            onClick={resetGame}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[var(--radius-control)] bg-[var(--accent)] text-[var(--accent-ink)] text-[12px] font-medium cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.8} />
+            <span>{isFa ? "شروع مجدد" : "Retry"}</span>
+          </button>
+        </div>
+      )}
     </div>
   );
 };

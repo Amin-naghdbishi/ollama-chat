@@ -2916,6 +2916,8 @@ export default function App() {
     }
     if (Array.isArray(data.customThemes)) {
       try {
+        // ThemeEngine reads custom themes from "ollama_chat_custom_themes_v1"
+        localStorage.setItem("ollama_chat_custom_themes_v1", JSON.stringify(data.customThemes));
         localStorage.setItem("ollama_chat_custom_themes_list", JSON.stringify(data.customThemes));
       } catch {}
     }

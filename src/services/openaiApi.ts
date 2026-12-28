@@ -32,21 +32,25 @@ function resolveEndpoint(
 ): { url: string; headers: Record<string, string> } {
   let cleanBase = (provider.endpoint || "").trim().replace(/\/+$/, "");
   cleanBase = cleanBase.replace(/\/chat\/completions$/i, "").replace(/\/models$/i, "");
+  if (provider.type === "gemini" && cleanBase === "https://generativelanguage.googleapis.com/v1beta") {
+    cleanBase = "https://generativelanguage.googleapis.com/v1beta/openai";
+  }
   const cleanPath = path.replace(/^\/+/, "");
   const fullTargetUrl = `${cleanBase}/${cleanPath}`;
+  const cleanApiKey = (provider.apiKey || "").trim();
 
   const headers: Record<string, string> = {};
   if (cleanPath !== "models") {
     headers["Content-Type"] = "application/json";
   }
 
-  if (provider.apiKey) {
-    headers["Authorization"] = provider.apiKey.startsWith("Bearer ")
-      ? provider.apiKey
-      : `Bearer ${provider.apiKey}`;
+  if (cleanApiKey) {
+    headers["Authorization"] = cleanApiKey.startsWith("Bearer ")
+      ? cleanApiKey
+      : `Bearer ${cleanApiKey}`;
   }
 
-  if (provider.organizationId) {
+  if (provider.organizationId && provider.type !== "gemini") {
     headers["OpenAI-Organization"] = provider.organizationId;
   }
 
@@ -64,8 +68,8 @@ function resolveEndpoint(
       headers: {
         ...headers,
         "x-target-url": fullTargetUrl,
-        ...(provider.apiKey ? { "x-target-api-key": provider.apiKey } : {}),
-        ...(provider.organizationId ? { "x-target-org-id": provider.organizationId } : {}),
+        ...(cleanApiKey ? { "x-target-api-key": cleanApiKey } : {}),
+        ...(provider.organizationId && provider.type !== "gemini" ? { "x-target-org-id": provider.organizationId } : {}),
       },
     };
   }
@@ -104,8 +108,19 @@ export const OpenAiApi = {
           isChecking: false,
         };
       } else {
-        const errData = await res.json().catch(() => ({}));
-        const msg = errData.error?.message || errData.error || `HTTP ${res.status} error`;
+        const rawErrText = await res.text().catch(() => "");
+        let msg = `HTTP ${res.status} error`;
+        try {
+          const errData = JSON.parse(rawErrText);
+          msg = errData.error?.message || errData.error || msg;
+        } catch {
+          if (provider.type === "gemini" && res.status === 403 && rawErrText.includes("<!DOCTYPE html")) {
+            msg =
+              "Google returned HTTP 403 Forbidden (your current network/IP region does not have direct permission to access Google AI Studio). Configure a VPN/proxy on the host running this app.";
+          } else if (rawErrText.trim()) {
+            msg = rawErrText.slice(0, 180);
+          }
+        }
         return {
           isConnected: false,
           endpoint: provider.endpoint,
@@ -146,8 +161,9 @@ export const OpenAiApi = {
       const rawList = Array.isArray(data?.data) ? data.data : Array.isArray(data) ? data : [];
 
       return rawList.map((item: any): UnifiedModel => {
-        const rawId = item.id || item.name || "unknown-model";
-        const name = item.name || rawId;
+        const rawIdRaw = item.id || item.name || "unknown-model";
+        const rawId = provider.type === "gemini" ? String(rawIdRaw).replace(/^models\//, "") : rawIdRaw;
+        const name = item.name ? String(item.name).replace(/^models\//, "") : rawId;
         const lower = rawId.toLowerCase();
 
         const supportsVision =

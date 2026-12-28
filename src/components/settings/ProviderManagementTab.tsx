@@ -106,9 +106,9 @@ export const ProviderManagementTab: React.FC<ProviderManagementTabProps> = ({
       id: "temp-test",
       name: formName || "Test Provider",
       type: formType,
-      endpoint: formEndpoint,
-      apiKey: formApiKey,
-      organizationId: formOrgId,
+      endpoint: formEndpoint.trim(),
+      apiKey: formApiKey.trim() || undefined,
+      organizationId: formOrgId.trim() || undefined,
       isEnabled: true,
       connectionMode: formConnectionMode,
       capabilities: {
