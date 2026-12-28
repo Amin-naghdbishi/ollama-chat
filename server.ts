@@ -751,16 +751,28 @@ async function startServer() {
     });
   }
 
-  // Start listening on 0.0.0.0 so the server is accessible in container environments
+  // Start listening on 0.0.0.0 so the server is accessible in container environments.
+  // Automatically try the next port if the preferred port (default 3000) is already in use.
   const HOST = process.env.HOST || "0.0.0.0";
+  const PREFERRED_PORT = Number(process.env.PORT) || PORT;
 
-  const server = app.listen(PORT, HOST, () => {
-    console.log(`Ollama Chat server running on http://${HOST}:${PORT}`);
-  });
+  const listenWithFallback = (port: number, maxAttempts = 20) => {
+    const server = app.listen(port, HOST, () => {
+      console.log(`Ollama Chat server running on http://${HOST}:${port}`);
+    });
 
-  server.on("error", (err: any) => {
-    console.error("Server error:", err);
-  });
+    server.on("error", (err: any) => {
+      if (err?.code === "EADDRINUSE" && maxAttempts > 1) {
+        const nextPort = port + 1;
+        console.warn(`Port ${port} is already in use, trying port ${nextPort}...`);
+        listenWithFallback(nextPort, maxAttempts - 1);
+      } else {
+        console.error("Server error:", err);
+      }
+    });
+  };
+
+  listenWithFallback(PREFERRED_PORT);
 }
 
 startServer().catch((err) => {
