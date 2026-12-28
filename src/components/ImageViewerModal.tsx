@@ -63,18 +63,39 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
   const isFa = language === "fa";
   const [rotation, setRotation] = useState<number>(0);
 
-  // Hide sidebar and close on Escape key while viewer is open
+  // Hide sidebar, support Escape key, and intercept mobile hardware/gesture Back button
   useEffect(() => {
     document.documentElement.setAttribute("data-image-viewer-open", "true");
+
+    let closedByPopState = false;
+    let pushedHistory = false;
+    try {
+      window.history.pushState({ ...(window.history.state || {}), imageViewerOpen: true }, "");
+      pushedHistory = true;
+    } catch {}
+
+    const handlePopState = () => {
+      closedByPopState = true;
+      onClose();
+    };
+
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         onClose();
       }
     };
+
+    window.addEventListener("popstate", handlePopState);
     window.addEventListener("keydown", handleKeyDown);
     return () => {
       document.documentElement.removeAttribute("data-image-viewer-open");
+      window.removeEventListener("popstate", handlePopState);
       window.removeEventListener("keydown", handleKeyDown);
+      if (pushedHistory && !closedByPopState && window.history.state?.imageViewerOpen) {
+        try {
+          window.history.back();
+        } catch {}
+      }
     };
   }, [onClose]);
 

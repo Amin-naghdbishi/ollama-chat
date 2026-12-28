@@ -131,9 +131,17 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
     el.style.height = `${nextHeight}px`;
   }, [input, attachments.length]);
 
-  // Focus composer after generation completes
+  // Only auto-focus composer on desktop pointer devices so mobile keyboard stays hidden until user taps
+  const shouldAutoFocusComposer = () => {
+    if (typeof window === "undefined") return false;
+    const isNarrow = window.innerWidth < 768;
+    const isCoarsePointer = window.matchMedia?.("(pointer: coarse)")?.matches ?? false;
+    return !isNarrow && !isCoarsePointer;
+  };
+
+  // Focus composer after generation completes (desktop only)
   useEffect(() => {
-    if (prevIsGenerating.current && !isGenerating) {
+    if (prevIsGenerating.current && !isGenerating && shouldAutoFocusComposer()) {
       const activeEl = document.activeElement;
       const isOtherInput =
         activeEl &&
@@ -149,9 +157,9 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
     prevIsGenerating.current = isGenerating;
   }, [isGenerating]);
 
-  // Focus on model switch
+  // Focus on model switch (desktop only)
   useEffect(() => {
-    if (!isGenerating && textareaRef.current) {
+    if (!isGenerating && textareaRef.current && shouldAutoFocusComposer()) {
       setTimeout(() => textareaRef.current?.focus(), 40);
     }
   }, [selectedModel]);
