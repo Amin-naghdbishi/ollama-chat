@@ -68,6 +68,14 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
   const [isUserExpanded, setIsUserExpanded] = useState(false);
   const [isLongUserMsg, setIsLongUserMsg] = useState(false);
   const [viewerImageUrl, setViewerImageUrl] = useState<string | null>(null);
+  const [loadedBaseImg, setLoadedBaseImg] = useState<boolean>(() => {
+    const createdAt = message.imageGeneration?.createdAt || 0;
+    return Date.now() - createdAt < 10 * 60 * 1000;
+  });
+  const [loadedFinalImg, setLoadedFinalImg] = useState<boolean>(() => {
+    const createdAt = message.imageGeneration?.createdAt || 0;
+    return Date.now() - createdAt < 10 * 60 * 1000;
+  });
 
   const userContentRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -379,20 +387,35 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                       : containerWidthClass
                   }`}
                 >
-                  {/* Stage 1 Base Image (shown immediately once Node 10 finishes, or alongside Final once done) */}
+                  {/* Stage 1 Base Image (shown immediately once Node 10 finishes, or click-to-load for older saved messages) */}
                   {message.imageGeneration.baseImageUrl && (
                     <div className="space-y-1">
                       <div
                         className="w-full rounded-[var(--radius-card)] overflow-hidden relative bg-[var(--surface-raised)] border border-[var(--border)] flex items-center justify-center"
                         style={{ aspectRatio: `${genWidth} / ${genHeight}` }}
                       >
-                        <img
-                          src={message.imageGeneration.baseImageUrl}
-                          alt="Base generated visual"
-                          className="w-full h-full object-contain cursor-pointer hover:opacity-95 transition-opacity"
-                          onClick={() => setViewerImageUrl(message.imageGeneration!.baseImageUrl!)}
-                        />
-                        <span className="absolute top-2 start-2 px-1.5 py-0.5 rounded bg-black/60 text-white/90 text-[10.5px] font-mono">
+                        {loadedBaseImg ? (
+                          <img
+                            src={message.imageGeneration.baseImageUrl}
+                            alt="Base generated visual"
+                            loading="lazy"
+                            decoding="async"
+                            className="w-full h-full object-contain cursor-pointer hover:opacity-95 transition-opacity"
+                            onClick={() => setViewerImageUrl(message.imageGeneration!.baseImageUrl!)}
+                          />
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setLoadedBaseImg(true)}
+                            className="w-full h-full flex flex-col items-center justify-center gap-2 text-[var(--text-2)] hover:text-[var(--text)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+                          >
+                            <ImageIcon className="w-6 h-6 text-[var(--accent)]" strokeWidth={1.6} />
+                            <span className="text-[12.5px] font-medium">
+                              {language === "fa" ? "نمایش تصویر پایه" : "Load base image"}
+                            </span>
+                          </button>
+                        )}
+                        <span className="absolute top-2 start-2 px-1.5 py-0.5 rounded bg-black/60 text-white/90 text-[10.5px] font-mono pointer-events-none">
                           {language === "fa" ? "پایه (۱)" : "Base (1)"}
                         </span>
                       </div>
@@ -407,14 +430,29 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                     >
                       {message.imageGeneration.status === "completed" && message.imageGeneration.imageUrl ? (
                         <>
-                          <img
-                            src={message.imageGeneration.imageUrl}
-                            alt="Generated visual output"
-                            className="w-full h-full object-contain cursor-pointer hover:opacity-95 transition-opacity"
-                            onClick={() => setViewerImageUrl(message.imageGeneration!.imageUrl!)}
-                          />
+                          {loadedFinalImg ? (
+                            <img
+                              src={message.imageGeneration.imageUrl}
+                              alt="Generated visual output"
+                              loading="lazy"
+                              decoding="async"
+                              className="w-full h-full object-contain cursor-pointer hover:opacity-95 transition-opacity"
+                              onClick={() => setViewerImageUrl(message.imageGeneration!.imageUrl!)}
+                            />
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setLoadedFinalImg(true)}
+                              className="w-full h-full flex flex-col items-center justify-center gap-2 text-[var(--text-2)] hover:text-[var(--text)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+                            >
+                              <ImageIcon className="w-7 h-7 text-[var(--accent)]" strokeWidth={1.6} />
+                              <span className="text-[13px] font-medium">
+                                {language === "fa" ? "نمایش تصویر" : "Load image"}
+                              </span>
+                            </button>
+                          )}
                           {message.imageGeneration.baseImageUrl && (
-                            <span className="absolute top-2 start-2 px-1.5 py-0.5 rounded bg-black/60 text-white/90 text-[10.5px] font-mono">
+                            <span className="absolute top-2 start-2 px-1.5 py-0.5 rounded bg-black/60 text-white/90 text-[10.5px] font-mono pointer-events-none">
                               {language === "fa" ? "نهایی (۲)" : "Final (2)"}
                             </span>
                           )}

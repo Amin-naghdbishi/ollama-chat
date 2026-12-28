@@ -1,4 +1,5 @@
-import { AIProvider, AppSettings, ChatFolder, Conversation } from "../types";
+import { AIProvider, AppSettings, ChatFolder, Conversation, CustomThemePreset } from "../types";
+import { BackgroundSettings } from "../lib/backgroundStore";
 
 export interface AccountUser {
   id: string;
@@ -12,6 +13,9 @@ export interface SyncedAccountData {
   conversations?: Conversation[];
   folders?: ChatFolder[];
   settings?: AppSettings;
+  customThemes?: CustomThemePreset[];
+  backgroundSettings?: BackgroundSettings;
+  backgroundImageDataUrl?: string | null;
   selectedModel?: string | null;
   selectedImageModel?: string | null;
   providers?: AIProvider[];

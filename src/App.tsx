@@ -2894,10 +2894,13 @@ export default function App() {
     conversations,
     folders,
     settings,
+    customThemes: ThemeEngine.getCustomThemes(),
+    backgroundSettings,
+    backgroundImageDataUrl: backgroundImageUrl,
     selectedModel,
     selectedImageModel,
     providers,
-  }), [conversations, folders, settings, selectedModel, selectedImageModel, providers]);
+  }), [conversations, folders, settings, backgroundSettings, backgroundImageUrl, selectedModel, selectedImageModel, providers]);
 
   const applySyncedAccountData = useCallback((data: SyncedAccountData | null) => {
     if (!data) return;
@@ -2911,9 +2914,27 @@ export default function App() {
       setFolders(data.folders);
       Storage.saveFolders(data.folders);
     }
+    if (Array.isArray(data.customThemes)) {
+      try {
+        localStorage.setItem("ollama_chat_custom_themes_list", JSON.stringify(data.customThemes));
+      } catch {}
+    }
     if (data.settings) {
       setSettings(data.settings);
       Storage.saveSettings(data.settings);
+      ThemeEngine.applyTheme(data.settings.theme || "dark");
+    }
+    if (data.backgroundSettings) {
+      setBackgroundSettings(data.backgroundSettings);
+      BackgroundStore.saveSettings(data.backgroundSettings);
+    }
+    if (data.backgroundImageDataUrl !== undefined) {
+      setBackgroundImageUrl(data.backgroundImageDataUrl);
+      if (data.backgroundImageDataUrl) {
+        void BackgroundStore.saveImage(data.backgroundImageDataUrl);
+      } else {
+        void BackgroundStore.removeImage();
+      }
     }
     if (data.selectedModel !== undefined) {
       setSelectedModel(data.selectedModel);
@@ -2975,7 +2996,7 @@ export default function App() {
       void syncAccountNow();
     }, 1500);
     return () => clearTimeout(timer);
-  }, [currentUser, conversations, folders, settings, selectedModel, selectedImageModel, providers, syncAccountNow]);
+  }, [currentUser, conversations, folders, settings, backgroundSettings, backgroundImageUrl, selectedModel, selectedImageModel, providers, syncAccountNow]);
 
   const handleAccountAuthenticated = useCallback(async (user: AccountUser, mode: "login" | "register") => {
     setCurrentUser(user);
