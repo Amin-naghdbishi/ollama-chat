@@ -449,10 +449,10 @@ class ComfyApiService {
         class_type: "Image Film Grain",
         inputs: {
           image: ["52", 0],
-          density: 1,
-          intensity: 0.03,
-          highlights: 1,
-          supersample_factor: 1,
+          strength: 0.03,
+          grain_size: 1.5,
+          color: 0.0,
+          seed: 1,
         },
       },
       "51": {
@@ -699,8 +699,11 @@ class ComfyApiService {
   }
 
   /**
-   * Pre-open a ComfyUI WebSocket listener before calling /prompt so early
+   * Pre-open a ComfyUI progress listener before calling /prompt so early
    * progress frames are never missed.
+   *
+   * In browsers, routes through the local server SSE proxy (/api/comfyui-progress)
+   * because ComfyUI rejects cross-origin WebSocket upgrades (403 non matching host and origin).
    */
   openProgressSocket(params: {
     clientId: string;
@@ -709,15 +712,9 @@ class ComfyApiService {
     onProgress?: (progress: { step: number; totalSteps: number; percent?: number }) => void;
   }): { close: () => void; setPromptId: (id: string) => void } {
     const { clientId, endpoint, totalSteps = 20, onProgress } = params;
-    if (typeof WebSocket === "undefined") {
-      return { close: () => {}, setPromptId: () => {} };
-    }
-
     const cleanEndpoint = (endpoint || "http://127.0.0.1:8188").replace(/\/$/, "");
     let activePromptId: string | null = null;
     let closed = false;
-    let ws: WebSocket | null = null;
-    let triedFallback = false;
 
     // Track per-node step counts so multi-stage workflows (e.g. bigLust node 3 + node 50)
     // advance smoothly instead of jumping back to 0% between samplers
@@ -742,75 +739,89 @@ class ComfyApiService {
       }
     };
 
-    const connect = (baseHttpUrl: string) => {
-      if (closed) return;
+    const handleMessageString = (raw: string) => {
       try {
-        const wsBase = baseHttpUrl.replace(/^http/i, "ws");
-        const wsUrl = `${wsBase}/ws?clientId=${encodeURIComponent(clientId)}`;
-        ws = new WebSocket(wsUrl);
+        const msg = JSON.parse(raw);
 
-        ws.onmessage = (event: MessageEvent) => {
-          try {
-            if (typeof event.data !== "string") return;
-            const msg = JSON.parse(event.data);
+        if (msg.type === "progress" && msg.data) {
+          const { value, max, prompt_id, node } = msg.data;
+          if (activePromptId && prompt_id && prompt_id !== activePromptId) return;
+          const key = String(node || "default");
+          const numVal = Math.max(0, Number(value) || 0);
+          const numMax = Math.max(1, Number(max) || totalSteps);
+          nodeProgress.set(key, { value: numVal, max: numMax });
+          emitAggregated(numVal === 0 || numVal >= numMax);
+          return;
+        }
 
-            if (msg.type === "progress" && msg.data) {
-              const { value, max, prompt_id, node } = msg.data;
-              if (activePromptId && prompt_id && prompt_id !== activePromptId) return;
-              const key = String(node || "default");
-              const numVal = Math.max(0, Number(value) || 0);
-              const numMax = Math.max(1, Number(max) || totalSteps);
-              nodeProgress.set(key, { value: numVal, max: numMax });
-              emitAggregated(numVal === 0 || numVal >= numMax);
-              return;
-            }
-
-            if (msg.type === "progress_state" && msg.data?.nodes) {
-              const { prompt_id, nodes } = msg.data;
-              if (activePromptId && prompt_id && prompt_id !== activePromptId) return;
-              let updated = false;
-              for (const [nodeId, state] of Object.entries(nodes) as Array<[string, any]>) {
-                if (state && typeof state.max === "number" && state.max > 1) {
-                  nodeProgress.set(nodeId, {
-                    value: Math.max(0, Number(state.value) || 0),
-                    max: state.max,
-                  });
-                  updated = true;
-                }
-              }
-              if (updated) emitAggregated(false);
-              return;
-            }
-
-            if (msg.type === "executing" && msg.data?.node === null) {
-              if (activePromptId && msg.data.prompt_id && msg.data.prompt_id !== activePromptId) return;
-              onProgress?.({ step: totalSteps, totalSteps, percent: 100 });
-            }
-          } catch {
-            // Ignore binary preview frames
-          }
-        };
-
-        ws.onerror = () => {
-          if (!closed && !triedFallback) {
-            triedFallback = true;
-            const altUrl = cleanEndpoint.includes("127.0.0.1")
-              ? cleanEndpoint.replace("://127.0.0.1", "://localhost")
-              : cleanEndpoint.includes("localhost")
-              ? cleanEndpoint.replace("://localhost", "://127.0.0.1")
-              : null;
-            if (altUrl && altUrl !== baseHttpUrl) {
-              try { ws?.close(); } catch {}
-              connect(altUrl);
+        if (msg.type === "progress_state" && msg.data?.nodes) {
+          const { prompt_id, nodes } = msg.data;
+          if (activePromptId && prompt_id && prompt_id !== activePromptId) return;
+          let updated = false;
+          for (const [nodeId, state] of Object.entries(nodes) as Array<[string, any]>) {
+            if (state && typeof state.max === "number" && state.max > 1) {
+              nodeProgress.set(nodeId, {
+                value: Math.max(0, Number(state.value) || 0),
+                max: state.max,
+              });
+              updated = true;
             }
           }
-        };
+          if (updated) emitAggregated(false);
+          return;
+        }
+
+        if (msg.type === "executing" && msg.data?.node === null) {
+          if (activePromptId && msg.data.prompt_id && msg.data.prompt_id !== activePromptId) return;
+          onProgress?.({ step: totalSteps, totalSteps, percent: 100 });
+        }
       } catch {
-        // Polling fallback in trackPrompt handles completion
+        // Ignore binary or non-JSON frames
       }
     };
 
-    connect(cleanEndpoint);
+    // Browser path: use server-side SSE proxy to avoid ComfyUI 403 origin mismatch
+    if (typeof window !== "undefined" && typeof EventSource !== "undefined") {
+      const sseUrl = `/api/comfyui-progress?clientId=${encodeURIComponent(clientId)}&endpoint=${encodeURIComponent(cleanEndpoint)}`;
+      const es = new EventSource(sseUrl);
+
+      es.onmessage = (event: MessageEvent) => {
+        if (closed || typeof event.data !== "string") return;
+        handleMessageString(event.data);
+      };
+
+      es.onerror = () => {
+        // Browser auto-reconnects or polling fallback handles completion
+      };
+
+      return {
+        setPromptId: (id: string) => {
+          activePromptId = id;
+        },
+        close: () => {
+          closed = true;
+          try { es.close(); } catch {}
+        },
+      };
+    }
+
+    // Non-browser fallback
+    if (typeof WebSocket === "undefined") {
+      return { close: () => {}, setPromptId: () => {} };
+    }
+
+    let ws: WebSocket | null = null;
+    try {
+      const wsBase = cleanEndpoint.replace(/^http/i, "ws");
+      ws = new WebSocket(`${wsBase}/ws?clientId=${encodeURIComponent(clientId)}`);
+      ws.onmessage = (event: MessageEvent) => {
+        if (!closed && typeof event.data === "string") {
+          handleMessageString(event.data);
+        }
+      };
+    } catch {
+      // Polling fallback handles completion
+    }
 
     return {
       setPromptId: (id: string) => {

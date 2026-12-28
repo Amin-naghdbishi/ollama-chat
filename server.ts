@@ -1,6 +1,9 @@
 import express from "express";
 import path from "path";
 import fs from "fs";
+import http from "http";
+import https from "https";
+import crypto from "crypto";
 import { createServer as createViteServer } from "vite";
 import { serviceManager } from "./src/server/serviceManager";
 
@@ -216,6 +219,162 @@ async function startServer() {
 
     return { primary: base, fallback: base };
   };
+
+  // SSE proxy bridging ComfyUI's /ws endpoint to avoid browser 403 host/origin mismatch
+  app.get("/api/comfyui-progress", (req, res) => {
+    const clientId = String(req.query.clientId || "").trim();
+    const rawEndpoint = String(req.query.endpoint || req.headers["x-comfyui-endpoint"] || "http://127.0.0.1:8188")
+      .trim()
+      .replace(/\/+$/, "");
+
+    if (!clientId) {
+      res.status(400).json({ error: "Missing clientId query parameter" });
+      return;
+    }
+
+    let target: URL;
+    try {
+      target = new URL(rawEndpoint.includes("://") ? rawEndpoint : `http://${rawEndpoint}`);
+    } catch {
+      res.status(400).json({ error: "Invalid ComfyUI endpoint URL" });
+      return;
+    }
+
+    res.setHeader("Content-Type", "text/event-stream");
+    res.setHeader("Cache-Control", "no-cache, no-transform");
+    res.setHeader("Connection", "keep-alive");
+    res.setHeader("X-Accel-Buffering", "no");
+    res.flushHeaders?.();
+
+    const isHttps = target.protocol === "https:" || target.protocol === "wss:";
+    const transport = isHttps ? https : http;
+    const wsKey = crypto.randomBytes(16).toString("base64");
+    const wsPath = `${target.pathname.replace(/\/+$/, "")}/ws?clientId=${encodeURIComponent(clientId)}`;
+    const originHeader = `${isHttps ? "https" : "http"}://${target.host}`;
+
+    let closed = false;
+    let socketRef: any = null;
+
+    const cleanup = () => {
+      if (closed) return;
+      closed = true;
+      if (socketRef) {
+        try { socketRef.destroy(); } catch {}
+        socketRef = null;
+      }
+      if (!res.writableEnded) {
+        try { res.end(); } catch {}
+      }
+    };
+
+    const wsReq = transport.request({
+      hostname: target.hostname,
+      port: target.port || (isHttps ? 443 : 80),
+      path: wsPath,
+      method: "GET",
+      headers: {
+        Host: target.host,
+        Origin: originHeader,
+        Connection: "Upgrade",
+        Upgrade: "websocket",
+        "Sec-WebSocket-Key": wsKey,
+        "Sec-WebSocket-Version": "13",
+      },
+    });
+
+    wsReq.on("upgrade", (_wsRes, socket, head) => {
+      socketRef = socket;
+      if (closed) {
+        try { socket.destroy(); } catch {}
+        return;
+      }
+
+      let buffer: Buffer = head && head.length > 0 ? Buffer.from(head) : Buffer.alloc(0);
+
+      const parseFrames = () => {
+        while (buffer.length >= 2) {
+          const byte1 = buffer[0];
+          const byte2 = buffer[1];
+          const opcode = byte1 & 0x0f;
+          const isMasked = (byte2 & 0x80) !== 0;
+          let payloadLen = byte2 & 0x7f;
+          let offset = 2;
+
+          if (payloadLen === 126) {
+            if (buffer.length < 4) return;
+            payloadLen = buffer.readUInt16BE(2);
+            offset = 4;
+          } else if (payloadLen === 127) {
+            if (buffer.length < 10) return;
+            payloadLen = Number(buffer.readBigUInt64BE(2));
+            offset = 10;
+          }
+
+          const maskBytes = isMasked ? 4 : 0;
+          if (buffer.length < offset + maskBytes + payloadLen) return;
+
+          const payload = Buffer.from(buffer.subarray(offset + maskBytes, offset + maskBytes + payloadLen));
+          if (isMasked) {
+            const mask = buffer.subarray(offset, offset + 4);
+            for (let i = 0; i < payload.length; i++) {
+              payload[i] ^= mask[i % 4];
+            }
+          }
+
+          buffer = buffer.subarray(offset + maskBytes + payloadLen);
+
+          if (opcode === 0x08) {
+            // Close frame
+            cleanup();
+            return;
+          } else if (opcode === 0x09) {
+            // Ping -> reply with masked Pong
+            const pongMask = crypto.randomBytes(4);
+            const pongHeader = Buffer.from([0x8a, 0x80 | payload.length]);
+            const maskedPong = Buffer.alloc(payload.length);
+            for (let i = 0; i < payload.length; i++) {
+              maskedPong[i] = payload[i] ^ pongMask[i % 4];
+            }
+            try {
+              socket.write(Buffer.concat([pongHeader, pongMask, maskedPong]));
+            } catch {}
+          } else if (opcode === 0x01) {
+            // Text frame -> forward ComfyUI JSON event over SSE
+            const text = payload.toString("utf8");
+            if (!res.writableEnded) {
+              res.write(`data: ${text}\n\n`);
+            }
+          }
+          // Binary frames (0x02, preview images) are intentionally skipped for lightweight progress
+        }
+      };
+
+      parseFrames();
+      socket.on("data", (chunk: Buffer) => {
+        buffer = Buffer.concat([buffer, chunk]);
+        parseFrames();
+      });
+      socket.on("close", cleanup);
+      socket.on("error", cleanup);
+    });
+
+    wsReq.on("error", (err) => {
+      if (!res.writableEnded) {
+        res.write(`event: error\ndata: ${JSON.stringify({ error: err.message })}\n\n`);
+      }
+      cleanup();
+    });
+
+    wsReq.on("response", (wsRes) => {
+      if (!res.writableEnded) {
+        res.write(`event: error\ndata: ${JSON.stringify({ status: wsRes.statusCode })}\n\n`);
+      }
+      cleanup();
+    });
+
+    wsReq.end();
+    req.on("close", cleanup);
+  });
 
   // Proxy endpoint for ComfyUI API
   app.all("/api/comfyui/*", async (req, res) => {
