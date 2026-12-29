@@ -60,6 +60,9 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   const [showScrollBottom, setShowScrollBottom] = useState(false);
   const [activeQuestionId, setActiveQuestionId] = useState<string | null>(null);
   const isAutoScrollAllowed = useRef(true);
+  const scrollRafRef = useRef<number | null>(null);
+  const activeQuestionRafRef = useRef<number | null>(null);
+  const lastTouchYRef = useRef<number | null>(null);
 
   const t = (key: Parameters<typeof getTranslation>[1]) => getTranslation(language, key);
 
@@ -91,7 +94,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     const { scrollTop, scrollHeight, clientHeight } = scrollRef.current;
     const distanceFromBottom = scrollHeight - scrollTop - clientHeight;
 
-    if (distanceFromBottom > 80) {
+    if (distanceFromBottom > 100) {
       isAutoScrollAllowed.current = false;
       setShowScrollBottom(true);
     } else {
@@ -99,17 +102,39 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
       setShowScrollBottom(false);
     }
 
-    updateActiveQuestion();
-  };
-
-  const scrollToBottom = (smooth = true) => {
-    if (scrollRef.current) {
-      scrollRef.current.scrollTo({
-        top: scrollRef.current.scrollHeight,
-        behavior: smooth ? "smooth" : "auto",
+    if (activeQuestionRafRef.current === null) {
+      activeQuestionRafRef.current = window.requestAnimationFrame(() => {
+        activeQuestionRafRef.current = null;
+        updateActiveQuestion();
       });
     }
   };
+
+  const scrollToBottom = useCallback((smooth = true) => {
+    if (!scrollRef.current) return;
+    if (smooth) {
+      scrollRef.current.scrollTo({
+        top: scrollRef.current.scrollHeight,
+        behavior: "smooth",
+      });
+      return;
+    }
+    if (scrollRafRef.current === null) {
+      scrollRafRef.current = window.requestAnimationFrame(() => {
+        scrollRafRef.current = null;
+        if (scrollRef.current && isAutoScrollAllowed.current) {
+          scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+        }
+      });
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (scrollRafRef.current !== null) window.cancelAnimationFrame(scrollRafRef.current);
+      if (activeQuestionRafRef.current !== null) window.cancelAnimationFrame(activeQuestionRafRef.current);
+    };
+  }, []);
 
   const handleSelectQuestion = (messageId: string) => {
     const el = document.getElementById(`message-${messageId}`);
@@ -125,8 +150,11 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     if (isAutoScrollAllowed.current) {
       scrollToBottom(false);
     }
+  }, [messages, isGenerating, scrollToBottom]);
+
+  useEffect(() => {
     updateActiveQuestion();
-  }, [messages, isGenerating, updateActiveQuestion]);
+  }, [messages.length, updateActiveQuestion]);
 
   useEffect(() => {
     const handleViewportResize = () => {
@@ -166,6 +194,28 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
       <div
         ref={scrollRef}
         onScroll={handleScroll}
+        onWheel={(e) => {
+          if (e.deltaY < 0) isAutoScrollAllowed.current = false;
+        }}
+        onTouchStart={(e) => {
+          lastTouchYRef.current = e.touches[0]?.clientY ?? null;
+        }}
+        onTouchMove={(e) => {
+          const y = e.touches[0]?.clientY;
+          if (typeof y === "number" && lastTouchYRef.current !== null) {
+            if (y - lastTouchYRef.current > 6) {
+              isAutoScrollAllowed.current = false;
+            }
+            lastTouchYRef.current = y;
+          }
+        }}
+        onTouchEnd={() => {
+          lastTouchYRef.current = null;
+        }}
+        style={{
+          WebkitOverflowScrolling: "touch",
+          overscrollBehaviorY: "contain",
+        }}
         className="flex-1 overflow-y-auto px-4 sm:px-6 pt-4 pb-10 custom-scrollbar"
       >
         <div className="w-full max-w-[var(--chat-max-width)] mx-auto space-y-6">

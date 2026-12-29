@@ -415,8 +415,14 @@ export default function App() {
   }, [settings]);
 
   useEffect(() => {
+    if (isGenerating) {
+      const timer = window.setTimeout(() => {
+        Storage.saveConversations(conversations);
+      }, 1500);
+      return () => window.clearTimeout(timer);
+    }
     Storage.saveConversations(conversations);
-  }, [conversations]);
+  }, [conversations, isGenerating]);
 
   useEffect(() => {
     Storage.saveFolders(folders);
@@ -1058,6 +1064,52 @@ export default function App() {
     const startTime = Date.now();
     let assistantText = "";
     let thinkingText = "";
+    let chunkRafId: number | null = null;
+    let lastChunkActivity: AIActivityState | null = null;
+
+    const flushStreamChunk = () => {
+      chunkRafId = null;
+      const thinkingDuration = thinkingText ? Date.now() - startTime : undefined;
+      const elapsed = Date.now() - startTime;
+      const approxTokens = estimateTextTokens(assistantText + thinkingText);
+      const tokPerSec = elapsed > 0 ? approxTokens / (elapsed / 1000) : 0;
+
+      const currentActivityState: AIActivityState = lastChunkActivity || {
+        phase: "generating",
+        timestamp: Date.now(),
+      };
+      setAiActivityState(currentActivityState);
+
+      setLiveMetrics((prev) => ({
+        ...prev,
+        isGenerating: true,
+        generatedTokens: approxTokens,
+        tokensPerSec: Math.round(tokPerSec * 10) / 10,
+        elapsedMs: elapsed,
+        activityState: currentActivityState,
+      }));
+
+      setConversations((prev) =>
+        prev.map((conv) => {
+          if (conv.id !== conversationId) return conv;
+          return {
+            ...conv,
+            updatedAt: Date.now(),
+            messages: conv.messages.map((m) => {
+              if (m.id !== assistantMessageId) return m;
+              return {
+                ...m,
+                content: assistantText,
+                thinkingContent: thinkingText || m.thinkingContent,
+                thinkingTimeMs: thinkingDuration,
+                isStreaming: true,
+                activityState: currentActivityState,
+              };
+            }),
+          };
+        })
+      );
+    };
 
     // Determine initial activity phase based on real user input context
     const latestUserMsg = historyMessages[historyMessages.length - 1];
@@ -1332,11 +1384,6 @@ export default function App() {
           if (chunkText) assistantText += chunkText;
           if (chunkThinking) thinkingText += chunkThinking;
 
-          const thinkingDuration = thinkingText ? Date.now() - startTime : undefined;
-          const elapsed = Date.now() - startTime;
-          const approxTokens = estimateTextTokens(assistantText + thinkingText);
-          const tokPerSec = elapsed > 0 ? approxTokens / (elapsed / 1000) : 0;
-
           // Compute streaming activity state
           let activePhase: AIActivityPhase = "generating";
           if (chunkThinking && !assistantText) {
@@ -1347,41 +1394,17 @@ export default function App() {
             activePhase = "generating";
           }
 
-          const currentActivityState: AIActivityState = {
+          lastChunkActivity = {
             phase: activePhase,
             timestamp: Date.now(),
           };
-          setAiActivityState(currentActivityState);
 
-          setLiveMetrics((prev) => ({
-            ...prev,
-            isGenerating: true,
-            generatedTokens: approxTokens,
-            tokensPerSec: Math.round(tokPerSec * 10) / 10,
-            elapsedMs: elapsed,
-            activityState: currentActivityState,
-          }));
-
-          setConversations((prev) =>
-            prev.map((conv) => {
-              if (conv.id !== conversationId) return conv;
-              return {
-                ...conv,
-                updatedAt: Date.now(),
-                messages: conv.messages.map((m) => {
-                  if (m.id !== assistantMessageId) return m;
-                  return {
-                    ...m,
-                    content: assistantText,
-                    thinkingContent: thinkingText || m.thinkingContent,
-                    thinkingTimeMs: thinkingDuration,
-                    isStreaming: true,
-                    activityState: currentActivityState,
-                  };
-                }),
-              };
-            })
-          );
+          // Coalesce UI updates to display refresh rate (~60fps) to prevent tearing/flicker lines
+          if (chunkRafId === null && typeof window !== "undefined") {
+            chunkRafId = window.requestAnimationFrame(flushStreamChunk);
+          } else if (typeof window === "undefined") {
+            flushStreamChunk();
+          }
         },
       });
     };
@@ -1431,6 +1454,15 @@ export default function App() {
         } else {
           throw firstErr;
         }
+      }
+
+      // Flush any queued animation frame chunk before marking stream finished
+      if (chunkRafId !== null && typeof window !== "undefined") {
+        window.cancelAnimationFrame(chunkRafId);
+        chunkRafId = null;
+      }
+      if (assistantText || thinkingText) {
+        flushStreamChunk();
       }
 
       // Stream successfully completed: ensure connected status
@@ -1572,6 +1604,10 @@ export default function App() {
         );
       }
     } finally {
+      if (chunkRafId !== null && typeof window !== "undefined") {
+        window.cancelAnimationFrame(chunkRafId);
+        chunkRafId = null;
+      }
       setIsGenerating(false);
       const idleState: AIActivityState = { phase: "idle", timestamp: Date.now() };
       setAiActivityState(idleState);
@@ -1739,7 +1775,7 @@ export default function App() {
     };
 
     const historyMessages = [
-      ...activeConversation.messages.slice(0, msgIndex),
+      ...activeConversation.messages.slice(0, msgIndex + 1),
       continuationUserMsg,
     ];
 

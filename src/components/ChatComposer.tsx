@@ -112,29 +112,6 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
     };
   }, [isPlusMenuOpen]);
 
-  // Keep textarea focused & mobile keyboard open when tapping non-input areas
-  useEffect(() => {
-    const keepFocusOnNonInputTap = (e: PointerEvent) => {
-      const textarea = textareaRef.current;
-      if (!textarea || document.activeElement !== textarea) return;
-      const target = e.target as HTMLElement | null;
-      if (!target) return;
-      // Allow switching focus to another real input/textarea/select/contenteditable
-      if (
-        target === textarea ||
-        target.closest("input, textarea, select, [contenteditable='true']")
-      ) {
-        return;
-      }
-      // Prevent blur on buttons, menus, and blank background taps so keyboard never flickers
-      e.preventDefault();
-    };
-    document.addEventListener("pointerdown", keepFocusOnNonInputTap, true);
-    return () => {
-      document.removeEventListener("pointerdown", keepFocusOnNonInputTap, true);
-    };
-  }, []);
-
   const t = (key: Parameters<typeof getTranslation>[1]) => getTranslation(language, key);
   const inputIsRtl = isRtlText(input) || (language === "fa" && !input.trim());
 
@@ -670,6 +647,8 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             {onOpenModelPicker && (
               <button
                 type="button"
+                onPointerDown={(e) => e.preventDefault()}
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={onOpenModelPicker}
                 className="h-8 px-2.5 rounded-[var(--radius-control)] flex items-center gap-1 text-[13px] text-[var(--text-2)] hover:text-[var(--text)] hover:bg-[var(--sidebar-hover)] transition-colors duration-[150ms] cursor-pointer max-w-[140px] sm:max-w-[200px] min-w-0"
                 title={`${t("selectModel")}: ${selectedModel || t("selectModel")}`}
@@ -682,6 +661,8 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
 
             <button
               type="button"
+              onPointerDown={(e) => e.preventDefault()}
+              onMouseDown={(e) => e.preventDefault()}
               onClick={onToggleThinking}
               className={`h-8 px-2.5 rounded-[var(--radius-control)] flex items-center gap-1.5 border text-[13px] transition-colors duration-[150ms] cursor-pointer shrink-0 ${
                 enableThinking
@@ -699,6 +680,8 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             {isGenerating ? (
               <button
                 type="button"
+                onPointerDown={(e) => e.preventDefault()}
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={onStopGeneration}
                 className="glass-control w-8 h-8 rounded-full bg-[var(--surface-active)] border border-[var(--border-strong-token)] text-[var(--text)] hover:bg-[var(--surface-hover)] flex items-center justify-center transition-colors duration-[150ms] cursor-pointer shrink-0"
                 title={t("stopGenerating")}
@@ -709,6 +692,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             ) : (
               <button
                 type="button"
+                onPointerDown={(e) => e.preventDefault()}
                 onClick={handleSend}
                 onMouseDown={(e) => e.preventDefault()}
                 disabled={!canSend}

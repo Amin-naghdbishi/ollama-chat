@@ -23,6 +23,90 @@ import { DropletsIndicator, formatElapsedSeconds } from "./DropletsIndicator";
 import { ImageViewerModal, downloadImageReliable } from "./ImageViewerModal";
 import { SnakeMiniGame } from "./SnakeMiniGame";
 import { Language, getTranslation, isRtlText } from "../lib/i18n";
+import { copyTextReliable } from "../lib/clipboard";
+
+// Hoisted static markdown renderers so ReactMarkdown never remounts elements on every streaming token
+const MARKDOWN_COMPONENTS: React.ComponentProps<typeof ReactMarkdown>["components"] = {
+  p: ({ children }) => <p className="mb-3.5 last:mb-0 leading-[1.65]">{children}</p>,
+  h1: ({ children }) => (
+    <h1 className="font-serif-display text-[24px] font-medium mt-6 mb-2.5 text-[var(--text)] leading-snug">
+      {children}
+    </h1>
+  ),
+  h2: ({ children }) => (
+    <h2 className="font-serif-display text-[20px] font-medium mt-5 mb-2 text-[var(--text)] leading-snug">
+      {children}
+    </h2>
+  ),
+  h3: ({ children }) => (
+    <h3 className="text-[16px] font-semibold mt-4 mb-1.5 text-[var(--text)] leading-snug">
+      {children}
+    </h3>
+  ),
+  ul: ({ children }) => <ul className="list-disc ps-5 mb-3.5 space-y-1.5">{children}</ul>,
+  ol: ({ children }) => <ol className="list-decimal ps-5 mb-3.5 space-y-1.5">{children}</ol>,
+  li: ({ children }) => <li className="leading-[1.65]">{children}</li>,
+  blockquote: ({ children }) => (
+    <blockquote className="my-3.5 ps-4 border-s border-[var(--border-strong-token)] text-[var(--text-2)]">
+      {children}
+    </blockquote>
+  ),
+  hr: () => <hr className="my-5 border-0 border-t border-[var(--border-subtle-token)]" />,
+  a: ({ href, children }) => (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="text-[var(--link-color)] underline underline-offset-2 hover:opacity-80 transition-opacity"
+    >
+      {children}
+    </a>
+  ),
+  table: ({ children }) => (
+    <div className="my-4 overflow-x-auto rounded-[var(--radius-control)] border border-[var(--border)]">
+      <table className="w-full text-[14px] border-collapse text-start tabular-nums">
+        {children}
+      </table>
+    </div>
+  ),
+  thead: ({ children }) => (
+    <thead className="bg-[var(--surface-raised)] border-b border-[var(--border)] text-[var(--text)]">
+      {children}
+    </thead>
+  ),
+  th: ({ children }) => (
+    <th className="px-3 py-2 font-medium text-start border-b border-[var(--border-subtle-token)]">
+      {children}
+    </th>
+  ),
+  td: ({ children }) => (
+    <td className="px-3 py-2 text-[var(--text-2)] border-b border-[var(--border-subtle-token)]">
+      {children}
+    </td>
+  ),
+  code({ className, children, ...props }) {
+    const match = /language-(\w+)/.exec(className || "");
+    const isInline = !match && !String(children).includes("\n");
+
+    if (isInline) {
+      return (
+        <code
+          className="bg-[var(--code-inline-bg)] text-[var(--code-inline-text)] font-mono text-[0.88em] px-1.5 py-0.5 rounded-[5px]"
+          {...props}
+        >
+          {children}
+        </code>
+      );
+    }
+
+    return (
+      <CodeBlock
+        language={match ? match[1] : "text"}
+        value={String(children).replace(/\n$/, "")}
+      />
+    );
+  },
+};
 
 interface MessageBubbleProps {
   message: ChatMessage;
@@ -48,7 +132,7 @@ interface MessageBubbleProps {
   }) => Promise<string | null>;
 }
 
-export const MessageBubble: React.FC<MessageBubbleProps> = ({
+export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
   message,
   onRetry,
   onEdit,
@@ -96,10 +180,12 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
     }
   }, [message.content, isUser]);
 
-  const handleCopyMessage = () => {
-    navigator.clipboard.writeText(message.content);
-    setCopiedText(true);
-    setTimeout(() => setCopiedText(false), 1800);
+  const handleCopyMessage = async () => {
+    const ok = await copyTextReliable(message.content);
+    if (ok) {
+      setCopiedText(true);
+      setTimeout(() => setCopiedText(false), 1800);
+    }
   };
 
   const handleDownloadImage = (url: string, filename?: string) => {
@@ -238,7 +324,8 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
             {isThinkingExpanded && (
               <div
                 dir="auto"
-                className="mt-1.5 ps-4 border-s border-[var(--border)] text-[14px] text-[var(--text-2)] leading-[1.6] whitespace-pre-wrap break-words animate-fadeIn"
+                data-selectable-msg="true"
+                className="mt-1.5 ps-4 border-s border-[var(--border)] text-[14px] text-[var(--text-2)] leading-[1.6] whitespace-pre-wrap break-words select-text animate-fadeIn"
               >
                 {message.thinkingContent}
               </div>
@@ -312,7 +399,8 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
             <div
               ref={userContentRef}
               dir="auto"
-              className={`whitespace-pre-wrap break-words relative ${
+              data-selectable-msg="true"
+              className={`whitespace-pre-wrap break-words relative select-text ${
                 isRtl ? "font-vazir" : "font-sans-ui"
               } ${
                 isLongUserMsg && !isUserExpanded ? "max-h-[260px] overflow-hidden" : "max-h-none"
@@ -632,94 +720,15 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
             ) : (
               <div
                 dir="auto"
-                className={`markdown-body max-w-none break-words leading-[1.65] ${
+                data-selectable-msg="true"
+                className={`markdown-body max-w-none break-words leading-[1.65] select-text ${
                   isRtl ? "font-vazir" : "font-sans-ui"
                 }`}
               >
                 <ReactMarkdown
                   remarkPlugins={[remarkGfm, remarkMath]}
                   rehypePlugins={[rehypeKatex]}
-                  components={{
-                    p: ({ children }) => <p className="mb-3.5 last:mb-0 leading-[1.65]">{children}</p>,
-                    h1: ({ children }) => (
-                      <h1 className="font-serif-display text-[24px] font-medium mt-6 mb-2.5 text-[var(--text)] leading-snug">
-                        {children}
-                      </h1>
-                    ),
-                    h2: ({ children }) => (
-                      <h2 className="font-serif-display text-[20px] font-medium mt-5 mb-2 text-[var(--text)] leading-snug">
-                        {children}
-                      </h2>
-                    ),
-                    h3: ({ children }) => (
-                      <h3 className="text-[16px] font-semibold mt-4 mb-1.5 text-[var(--text)] leading-snug">
-                        {children}
-                      </h3>
-                    ),
-                    ul: ({ children }) => <ul className="list-disc ps-5 mb-3.5 space-y-1.5">{children}</ul>,
-                    ol: ({ children }) => <ol className="list-decimal ps-5 mb-3.5 space-y-1.5">{children}</ol>,
-                    li: ({ children }) => <li className="leading-[1.65]">{children}</li>,
-                    blockquote: ({ children }) => (
-                      <blockquote className="my-3.5 ps-4 border-s border-[var(--border-strong-token)] text-[var(--text-2)]">
-                        {children}
-                      </blockquote>
-                    ),
-                    hr: () => <hr className="my-5 border-0 border-t border-[var(--border-subtle-token)]" />,
-                    a: ({ href, children }) => (
-                      <a
-                        href={href}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-[var(--link-color)] underline underline-offset-2 hover:opacity-80 transition-opacity"
-                      >
-                        {children}
-                      </a>
-                    ),
-                    table: ({ children }) => (
-                      <div className="my-4 overflow-x-auto rounded-[var(--radius-control)] border border-[var(--border)]">
-                        <table className="w-full text-[14px] border-collapse text-start tabular-nums">
-                          {children}
-                        </table>
-                      </div>
-                    ),
-                    thead: ({ children }) => (
-                      <thead className="bg-[var(--surface-raised)] border-b border-[var(--border)] text-[var(--text)]">
-                        {children}
-                      </thead>
-                    ),
-                    th: ({ children }) => (
-                      <th className="px-3 py-2 font-medium text-start border-b border-[var(--border-subtle-token)]">
-                        {children}
-                      </th>
-                    ),
-                    td: ({ children }) => (
-                      <td className="px-3 py-2 text-[var(--text-2)] border-b border-[var(--border-subtle-token)]">
-                        {children}
-                      </td>
-                    ),
-                    code({ className, children, ...props }) {
-                      const match = /language-(\w+)/.exec(className || "");
-                      const isInline = !match && !String(children).includes("\n");
-
-                      if (isInline) {
-                        return (
-                          <code
-                            className="bg-[var(--code-inline-bg)] text-[var(--code-inline-text)] font-mono text-[0.88em] px-1.5 py-0.5 rounded-[5px]"
-                            {...props}
-                          >
-                            {children}
-                          </code>
-                        );
-                      }
-
-                      return (
-                        <CodeBlock
-                          language={match ? match[1] : "text"}
-                          value={String(children).replace(/\n$/, "")}
-                        />
-                      );
-                    },
-                  }}
+                  components={MARKDOWN_COMPONENTS}
                 >
                   {message.content}
                 </ReactMarkdown>
@@ -817,4 +826,6 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
       )}
     </div>
   );
-};
+});
+
+MessageBubble.displayName = "MessageBubble";

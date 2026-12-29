@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from "react";
 import hljs from "highlight.js";
 import { Copy, Check, Hash, WrapText } from "lucide-react";
+import { copyTextReliable } from "../lib/clipboard";
 
 interface CodeBlockProps {
   language: string;
@@ -89,10 +90,12 @@ export const CodeBlock: React.FC<CodeBlockProps> = React.memo(({ language, value
 
   const lines = useMemo(() => cleanValue.split("\n"), [cleanValue]);
 
-  const handleCopy = () => {
-    navigator.clipboard.writeText(cleanValue);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1800);
+  const handleCopy = async () => {
+    const ok = await copyTextReliable(cleanValue);
+    if (ok) {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    }
   };
 
   return (

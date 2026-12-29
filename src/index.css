@@ -962,26 +962,25 @@ html.liquid-glass [role="dialog"] > div button:active {
   transform-origin: top left;
 }
 
-/* Soft fade at top and bottom scroll edges so messages never clash under controls */
-html.liquid-glass .app-workspace > main,
-html.liquid-glass .app-workspace [data-scroll-area="true"] {
-  mask-image: linear-gradient(to bottom, transparent 0%, black 18px, black calc(100% - 18px), transparent 100%);
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 18px, black calc(100% - 18px), transparent 100%);
+/* Guarantee smooth native text selection & copy handles on mobile and desktop */
+.markdown-body,
+[data-selectable-msg="true"] {
+  user-select: text !important;
+  -webkit-user-select: text !important;
+  -webkit-touch-callout: default;
 }
 
-/* High contrast text preservation on complex backgrounds */
-html.liquid-glass h1,
-html.liquid-glass h2,
-html.liquid-glass h3,
-html.liquid-glass .markdown-body {
+/* Keep background contrast crisp only when a wallpaper is active (avoids per-line text-shadow seams) */
+html.liquid-glass[data-has-bg="true"] h1,
+html.liquid-glass[data-has-bg="true"] h2,
+html.liquid-glass[data-has-bg="true"] h3 {
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
 }
 
-html.light.liquid-glass h1,
-html.light.liquid-glass h2,
-html.light.liquid-glass h3,
-html.light.liquid-glass .markdown-body {
-  text-shadow: 0 1px 2px rgba(255, 255, 255, 0.5);
+html.light.liquid-glass[data-has-bg="true"] h1,
+html.light.liquid-glass[data-has-bg="true"] h2,
+html.light.liquid-glass[data-has-bg="true"] h3 {
+  text-shadow: 0 1px 2px rgba(255, 255, 255, 0.45);
 }
 
 /* Keep Settings panes translucent in Liquid Glass mode */
@@ -1043,8 +1042,7 @@ html[data-image-viewer-open="true"] .app-sidebar-wrapper {
    ========================================================================== */
 
 .droplets-svg .droplet {
-  transform-origin: 13px 9px;
-  will-change: transform, opacity;
+  transform-origin: 14px 10px;
 }
 
 .droplets-svg .droplet-glass-glint {
@@ -1053,14 +1051,9 @@ html[data-image-viewer-open="true"] .app-sidebar-wrapper {
   transition: opacity 200ms var(--ease-calm);
 }
 
-/* Glassy bead sheen + subtle optical rim glow when Liquid Glass is active */
-html.liquid-glass .droplets-svg {
-  filter: drop-shadow(0 1px 4px color-mix(in srgb, var(--accent) 42%, transparent))
-    drop-shadow(0 0 1px rgba(255, 255, 255, 0.35));
-}
-
+/* Glassy bead sheen in Liquid Glass mode (no stacked drop-shadow filter to avoid GPU tile seams) */
 html.liquid-glass .droplets-svg .droplet {
-  fill-opacity: 0.86;
+  fill-opacity: 0.88;
 }
 
 html.liquid-glass .droplets-svg .droplet-glass-glint {
