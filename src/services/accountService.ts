@@ -23,6 +23,13 @@ export interface SyncedAccountData {
 }
 
 class AccountApiService {
+  async listAccounts(): Promise<AccountUser[]> {
+    const res = await fetch("/api/auth/accounts", { credentials: "same-origin" });
+    if (!res.ok) return [];
+    const data = await res.json().catch(() => ({}));
+    return Array.isArray(data.accounts) ? data.accounts : [];
+  }
+
   async getMe(): Promise<{ authenticated: boolean; user?: AccountUser }> {
     const res = await fetch("/api/auth/me", { credentials: "same-origin" });
     if (!res.ok) return { authenticated: false };

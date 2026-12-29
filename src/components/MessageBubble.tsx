@@ -70,35 +70,14 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
   const [isLongUserMsg, setIsLongUserMsg] = useState(false);
   const [viewerImageUrl, setViewerImageUrl] = useState<string | null>(null);
   const [isSnakeOpen, setIsSnakeOpen] = useState(false);
-  const [loadedFinalImg, setLoadedFinalImg] = useState<boolean>(() => {
-    const createdAt = message.imageGeneration?.createdAt || 0;
-    return Date.now() - createdAt < 10 * 60 * 1000;
-  });
+  const [imageLoadFailed, setImageLoadFailed] = useState(false);
 
   const userContentRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const imageFrameRef = useRef<HTMLDivElement>(null);
 
-  // Automatically load image only once it scrolls into view (no manual click, no bulk eager download)
   useEffect(() => {
-    if (loadedFinalImg) return;
-    const el = imageFrameRef.current;
-    if (!el || typeof IntersectionObserver === "undefined") {
-      setLoadedFinalImg(true);
-      return;
-    }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          setLoadedFinalImg(true);
-          observer.disconnect();
-        }
-      },
-      { rootMargin: "200px 0px" }
-    );
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [loadedFinalImg, message.imageGeneration?.status]);
+    setImageLoadFailed(false);
+  }, [message.imageGeneration?.imageUrl]);
 
   const t = (key: Parameters<typeof getTranslation>[1]) => getTranslation(language, key);
   const isUser = message.role === "user";
@@ -396,7 +375,6 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                 </div>
 
                 <div
-                  ref={imageFrameRef}
                   className={`${containerWidthClass} rounded-[var(--radius-card)] overflow-hidden relative bg-[var(--surface-raised)] border border-[var(--border)] flex items-center justify-center`}
                   style={{ aspectRatio: `${genWidth} / ${genHeight}` }}
                   onDoubleClick={() => {
@@ -442,7 +420,23 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                         )}
                     </div>
                   ) : message.imageGeneration.status === "completed" && message.imageGeneration.imageUrl ? (
-                    loadedFinalImg ? (
+                    imageLoadFailed ? (
+                      <div className="w-full h-full flex flex-col items-center justify-center gap-2 text-[var(--text-3)] text-[12.5px] px-4 text-center">
+                        <ImageIcon className="w-6 h-6 opacity-50" strokeWidth={1.5} />
+                        <span>
+                          {language === "fa"
+                            ? "بارگذاری تصویر ناموفق بود"
+                            : "Could not load image"}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setImageLoadFailed(false)}
+                          className="px-2.5 py-1 rounded-[var(--radius-control)] border border-[var(--border)] text-[var(--text-2)] hover:text-[var(--text)] text-[12px] cursor-pointer"
+                        >
+                          {language === "fa" ? "تلاش مجدد" : "Retry"}
+                        </button>
+                      </div>
+                    ) : (
                       <img
                         src={message.imageGeneration.imageUrl}
                         alt="Generated visual output"
@@ -450,11 +444,8 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                         decoding="async"
                         className="w-full h-full object-contain cursor-pointer hover:opacity-95 transition-opacity"
                         onClick={() => setViewerImageUrl(message.imageGeneration!.imageUrl!)}
+                        onError={() => setImageLoadFailed(true)}
                       />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center text-[var(--text-3)] text-[12px]">
-                        <ImageIcon className="w-6 h-6 opacity-45" strokeWidth={1.5} />
-                      </div>
                     )
                   ) : message.imageGeneration.status === "failed" || message.imageGeneration.status === "interrupted" ? (
                     <div className="w-full h-full flex items-center justify-center text-[13px] text-[var(--text-3)] px-4 text-center">

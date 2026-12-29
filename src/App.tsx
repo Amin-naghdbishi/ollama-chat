@@ -3000,23 +3000,71 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [currentUser, conversations, folders, settings, backgroundSettings, backgroundImageUrl, selectedModel, selectedImageModel, providers, syncAccountNow]);
 
+  const clearLocalWorkspaceState = useCallback(() => {
+    skipNextAutoSyncRef.current = true;
+    const keysToClear = [
+      "ollama_chat_conversations",
+      "ollama_chat_active_id",
+      "ollama_chat_settings",
+      "ollama_chat_selected_model",
+      "ollama_chat_selected_image_model",
+      "ollama_chat_folders",
+      "ollama_chat_drafts",
+      "ollama_chat_custom_themes_v1",
+      "ollama_chat_custom_themes_list",
+      "ollama_chat_providers_list",
+      "ollama_chat_background_settings",
+    ];
+    for (const k of keysToClear) {
+      try { localStorage.removeItem(k); } catch {}
+    }
+
+    setConversations([]);
+    setFolders([]);
+    setActiveConversationId(null);
+    setDrafts({});
+    setSettings(DEFAULT_SETTINGS);
+    ThemeEngine.applyTheme(DEFAULT_SETTINGS.theme || "dark");
+    setBackgroundImageUrl(null);
+    setBackgroundSettings(DEFAULT_BACKGROUND_SETTINGS);
+    BackgroundStore.saveSettings(DEFAULT_BACKGROUND_SETTINGS);
+    void BackgroundStore.removeImage();
+    setSelectedModel(null);
+    setSelectedImageModel(null);
+    setProviders(ProviderService.getProviders());
+    setActiveView({ type: "chat" });
+    setViewHistory([]);
+  }, []);
+
   const handleAccountAuthenticated = useCallback(async (user: AccountUser, mode: "login" | "register") => {
+    const switchingFromAnotherUser = Boolean(currentUser && currentUser.id !== user.id);
     setCurrentUser(user);
     if (mode === "login") {
+      clearLocalWorkspaceState();
       const data = await AccountService.loadData();
       if (data) {
         applySyncedAccountData(data);
       }
     } else {
+      if (switchingFromAnotherUser) {
+        clearLocalWorkspaceState();
+      }
       setLastAccountSyncAt(Date.now());
     }
-  }, [applySyncedAccountData]);
+  }, [currentUser, applySyncedAccountData, clearLocalWorkspaceState]);
 
   const handleAccountLogout = useCallback(async () => {
+    // Flush latest changes encrypted to disk before wiping local browser state
+    if (currentUser) {
+      try {
+        await AccountService.saveData(buildCurrentAccountSnapshot());
+      } catch {}
+    }
     await AccountService.logout();
     setCurrentUser(null);
     setLastAccountSyncAt(null);
-  }, []);
+    clearLocalWorkspaceState();
+  }, [currentUser, buildCurrentAccountSnapshot, clearLocalWorkspaceState]);
 
   const accountDisplayLabel = currentUser
     ? [currentUser.firstName, currentUser.lastName].filter(Boolean).join(" ").trim() || currentUser.username

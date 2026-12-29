@@ -302,6 +302,10 @@ class AccountStore {
     }
   }
 
+  listPublicUsers(): PublicUser[] {
+    return loadUsers().map(toPublicUser);
+  }
+
   getSession(token?: string): { user: PublicUser; encryptionKey: Buffer } | null {
     this.cleanupExpiredSessions();
     if (!token) return null;

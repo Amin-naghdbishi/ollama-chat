@@ -85,6 +85,10 @@ async function startServer() {
     res.setHeader("Set-Cookie", `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`);
   };
 
+  app.get("/api/auth/accounts", (_req, res) => {
+    res.json({ accounts: accountStore.listPublicUsers() });
+  });
+
   app.get("/api/auth/me", (req, res) => {
     const token = getCookieValue(req, SESSION_COOKIE);
     const session = accountStore.getSession(token);
