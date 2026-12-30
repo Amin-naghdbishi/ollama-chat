@@ -117,31 +117,31 @@ export const DEFAULT_CUSTOM_THEME_DRAFT: Omit<
   CustomThemePreset,
   "id" | "createdAt" | "updatedAt"
 > = {
-  name: "My Theme",
-  backgroundColor: "#262624",
-  surfaceColor: "#30302e",
-  accentColor: "#d97757",
-  isGlass: false,
+  name: "Alpine Glass",
+  backgroundColor: "#081f38",
+  surfaceColor: "#0c2b4a",
+  accentColor: "#3ea8e8",
+  isGlass: true,
 };
 
 export const DEFAULT_GLASS_DARK: GlassThemeConfig = {
   id: "glass-dark",
-  name: "Glass Dark",
+  name: "Alpine Glass",
   isDark: true,
-  primaryColor: "#d97757",
-  backgroundColor: "#141416",
-  composerHoverBorderColor: "#505056",
-  glassOpacity: 0.72,
+  primaryColor: "#3ea8e8",
+  backgroundColor: "#081f38",
+  composerHoverBorderColor: "#78c8f5",
+  glassOpacity: 0.34,
 };
 
 export const DEFAULT_GLASS_LIGHT: GlassThemeConfig = {
   id: "glass-light",
   name: "Glass Light",
   isDark: false,
-  primaryColor: "#c86747",
-  backgroundColor: "#f4f3ef",
-  composerHoverBorderColor: "#b8b5ab",
-  glassOpacity: 0.80,
+  primaryColor: "#146399",
+  backgroundColor: "#e6f0f7",
+  composerHoverBorderColor: "#78b3d8",
+  glassOpacity: 0.42,
 };
 
 /**
@@ -156,7 +156,7 @@ export function deriveCustomThemeColors(input: {
 }): { colors: ThemeColors; isDark: boolean } {
   const bgHex = normalizeHex(input.backgroundColor, "#262624");
   const surfHex = normalizeHex(input.surfaceColor, "#30302e");
-  const accHex = normalizeHex(input.accentColor, "#d97757");
+  const accHex = normalizeHex(input.accentColor, "#3ea8e8");
 
   const bgRgb = hexToRgb(bgHex);
   const surfRgb = hexToRgb(surfHex);
@@ -169,29 +169,41 @@ export function deriveCustomThemeColors(input: {
   const whiteRgb = { r: 255, g: 255, b: 255 };
   const blackRgb = { r: 0, g: 0, b: 0 };
 
-  // Automatic readable text colors verified with WCAG contrast ratios
-  const rawPrimary = isDark ? "#f5f4ed" : "#141413";
+  const isGlass = Boolean(input.isGlass);
+
+  // High-contrast crisp typography calibrated for translucent blue/alpine glass over bright sky & dark ridges
+  const rawPrimary = isDark ? (isGlass ? "#f2f8fd" : "#f5f4ed") : "#0e1d2b";
   const textPrimary = ensureContrast(
     rawPrimary,
-    isDark ? mixRgb(bgRgb, surfRgb, 0.5) : mixRgb(bgRgb, surfRgb, 0.5),
+    mixRgb(bgRgb, surfRgb, 0.5),
     7.0
   );
-  const textSecondary = ensureContrast(
-    isDark ? mixHex(textPrimary, bgHex, 0.25) : mixHex(textPrimary, bgHex, 0.28),
-    surfRgb,
-    4.6
-  );
-  const textMuted = ensureContrast(
-    isDark ? mixHex(textPrimary, bgHex, 0.45) : mixHex(textPrimary, bgHex, 0.48),
-    surfRgb,
-    3.6
-  );
-  const textDisabled = isDark
-    ? mixHex(textPrimary, bgHex, 0.62)
+  const textSecondary = isGlass
+    ? isDark
+      ? "#dcebf8"
+      : "#21384d"
+    : ensureContrast(
+        isDark ? mixHex(textPrimary, bgHex, 0.22) : mixHex(textPrimary, bgHex, 0.28),
+        surfRgb,
+        4.6
+      );
+  const textMuted = isGlass
+    ? isDark
+      ? "#bcd4e8"
+      : "#4a657d"
+    : ensureContrast(
+        isDark ? mixHex(textPrimary, bgHex, 0.45) : mixHex(textPrimary, bgHex, 0.48),
+        surfRgb,
+        3.6
+      );
+  const textDisabled = isGlass
+    ? isDark
+      ? "#7194b3"
+      : "#829cb3"
     : mixHex(textPrimary, bgHex, 0.62);
 
   // Accent hover/active/ink
-  const accentText = pickReadableInk(accRgb, "#ffffff", "#141413");
+  const accentText = pickReadableInk(accRgb, "#ffffff", "#061829");
   const accentHover = isDark
     ? rgbToHex(
         mixRgb(accRgb, whiteRgb, 0.1).r,
@@ -230,43 +242,41 @@ export function deriveCustomThemeColors(input: {
     ? mixRgb(bgRgb, blackRgb, 0.18)
     : mixRgb(bgRgb, blackRgb, 0.08);
 
-  const borderInk = isDark ? whiteRgb : blackRgb;
-  const hoverInk = isDark ? whiteRgb : blackRgb;
+  const borderInk = isDark ? { r: 196, g: 228, b: 252 } : blackRgb;
+  const hoverInk = isDark ? { r: 190, g: 224, b: 250 } : blackRgb;
 
-  const isGlass = Boolean(input.isGlass);
-
-  // Calibrated Liquid Glass translucent surfaces vs crisp opaque surfaces
-  const bgPrimary = isGlass ? rgba(bgRgb, isDark ? 0.56 : 0.62) : bgHex;
+  // Balanced smoked crystal Liquid Glass: visibly translucent over the mountains while keeping text razor-sharp
+  const bgPrimary = isGlass ? rgba(bgRgb, isDark ? 0.34 : 0.42) : bgHex;
   const bgSecondary = isGlass
-    ? rgba(sidebarSolidRgb, isDark ? 0.54 : 0.60)
+    ? rgba(sidebarSolidRgb, isDark ? 0.42 : 0.48)
     : rgbToHex(sidebarSolidRgb.r, sidebarSolidRgb.g, sidebarSolidRgb.b);
-  const bgSurface = isGlass ? rgba(surfRgb, isDark ? 0.52 : 0.62) : surfHex;
+  const bgSurface = isGlass ? rgba(surfRgb, isDark ? 0.38 : 0.48) : surfHex;
   const bgElevated = isGlass
-    ? rgba(elevatedSolidRgb, isDark ? 0.62 : 0.72)
+    ? rgba(elevatedSolidRgb, isDark ? 0.64 : 0.72)
     : rgbToHex(elevatedSolidRgb.r, elevatedSolidRgb.g, elevatedSolidRgb.b);
   const bgSidebar = isGlass
-    ? rgba(sidebarSolidRgb, isDark ? 0.50 : 0.58)
+    ? rgba(sidebarSolidRgb, isDark ? 0.46 : 0.56)
     : rgbToHex(sidebarSolidRgb.r, sidebarSolidRgb.g, sidebarSolidRgb.b);
   const bgHeader = isGlass ? "transparent" : bgHex;
 
   const borderColor = isGlass
-    ? rgba(borderInk, isDark ? 0.18 : 0.12)
+    ? rgba(borderInk, isDark ? 0.22 : 0.16)
     : rgba(borderInk, isDark ? 0.10 : 0.10);
   const borderSubtle = isGlass
-    ? rgba(borderInk, isDark ? 0.10 : 0.08)
+    ? rgba(borderInk, isDark ? 0.12 : 0.10)
     : rgba(borderInk, isDark ? 0.06 : 0.06);
   const borderStrong = isGlass
-    ? rgba(borderInk, isDark ? 0.30 : 0.20)
+    ? rgba(borderInk, isDark ? 0.36 : 0.24)
     : rgba(borderInk, isDark ? 0.18 : 0.18);
   const focusBorder = isGlass
-    ? rgba(borderInk, isDark ? 0.44 : 0.32)
+    ? rgba(accRgb, isDark ? 0.72 : 0.55)
     : rgba(borderInk, isDark ? 0.28 : 0.30);
 
-  const surfaceHover = rgba(hoverInk, isDark ? 0.08 : 0.055);
-  const surfaceActive = rgba(hoverInk, isDark ? 0.13 : 0.095);
+  const surfaceHover = rgba(hoverInk, isDark ? 0.12 : 0.07);
+  const surfaceActive = rgba(hoverInk, isDark ? 0.20 : 0.12);
 
   const bgUserMsg = isGlass
-    ? rgba(surfRgb, isDark ? 0.58 : 0.68)
+    ? rgba(mixRgb(surfRgb, accRgb, 0.22), isDark ? 0.52 : 0.58)
     : surfLum === bgLum
     ? rgbToHex(
         mixRgb(bgRgb, borderInk, 0.06).r,
@@ -276,10 +286,10 @@ export function deriveCustomThemeColors(input: {
     : surfHex;
 
   const codeBg = isGlass
-    ? rgba(codeBgRgb, isDark ? 0.66 : 0.76)
+    ? rgba(codeBgRgb, isDark ? 0.70 : 0.72)
     : rgbToHex(codeBgRgb.r, codeBgRgb.g, codeBgRgb.b);
   const codeHeaderBg = isGlass
-    ? rgba(codeHeaderRgb, isDark ? 0.72 : 0.80)
+    ? rgba(codeHeaderRgb, isDark ? 0.76 : 0.78)
     : rgbToHex(codeHeaderRgb.r, codeHeaderRgb.g, codeHeaderRgb.b);
 
   const colorError = isDark ? "#e56b60" : "#b9382c";
@@ -305,14 +315,14 @@ export function deriveCustomThemeColors(input: {
     accentActive,
     accentText,
 
-    btnBg: isGlass ? rgba(surfRgb, isDark ? 0.46 : 0.56) : surfHex,
+    btnBg: isGlass ? rgba(surfRgb, isDark ? 0.40 : 0.48) : surfHex,
     btnText: textPrimary,
     btnHover: surfaceHover,
     btnActive: surfaceActive,
-    btnDisabledBg: rgba(hoverInk, 0.03),
+    btnDisabledBg: rgba(hoverInk, 0.05),
     btnDisabledText: textDisabled,
 
-    inputBg: isGlass ? rgba(surfRgb, isDark ? 0.42 : 0.58) : surfHex,
+    inputBg: isGlass ? rgba(bgRgb, isDark ? 0.42 : 0.50) : surfHex,
     inputText: textPrimary,
     inputBorder: borderColor,
     inputFocus: focusBorder,
@@ -358,7 +368,7 @@ export function deriveCustomThemeColors(input: {
     scrollbarThumb: rgba(borderInk, isDark ? 0.16 : 0.15),
     scrollbarThumbHover: rgba(borderInk, isDark ? 0.28 : 0.28),
 
-    composerBg: isGlass ? rgba(surfRgb, isDark ? 0.52 : 0.66) : surfHex,
+    composerBg: isGlass ? rgba(bgRgb, isDark ? 0.44 : 0.52) : surfHex,
     composerBorder: borderColor,
     composerHoverBorder: borderStrong,
     composerFocusBorder: focusBorder,
@@ -408,14 +418,14 @@ export const BUILTIN_THEMES: Record<string, ThemeConfig> = {
       surfaceActive: "#3a3a36",
 
       textPrimary: "#f5f4ed",
-      textSecondary: "#c2c0b6",
-      textMuted: "#9c9a92",
-      textDisabled: "#6f6d66",
+      textSecondary: "#d6d4ca",
+      textMuted: "#b4b2a8",
+      textDisabled: "#7d7b74",
 
-      accentColor: "#d97757",
-      accentHover: "#c86747",
-      accentActive: "#b95a3b",
-      accentText: "#141413",
+      accentColor: "#3ea8e8",
+      accentHover: "#5ab9f0",
+      accentActive: "#2c92d0",
+      accentText: "#051626",
 
       btnBg: "#30302e",
       btnText: "#f5f4ed",
@@ -427,13 +437,13 @@ export const BUILTIN_THEMES: Record<string, ThemeConfig> = {
       inputBg: "#30302e",
       inputText: "#f5f4ed",
       inputBorder: "rgba(245, 244, 237, 0.10)",
-      inputFocus: "rgba(245, 244, 237, 0.28)",
+      inputFocus: "rgba(62, 168, 232, 0.60)",
       inputPlaceholder: "#9c9a92",
 
       bgSidebar: "#1f1e1d",
       sidebarText: "#c2c0b6",
       sidebarHover: "rgba(245, 244, 237, 0.05)",
-      sidebarActive: "rgba(245, 244, 237, 0.08)",
+      sidebarActive: "rgba(245, 244, 237, 0.09)",
       sidebarBorder: "rgba(245, 244, 237, 0.07)",
 
       bgUserMsg: "#30302e",
@@ -448,18 +458,18 @@ export const BUILTIN_THEMES: Record<string, ThemeConfig> = {
       codeText: "#ecebe4",
       codeBorder: "rgba(245, 244, 237, 0.09)",
       codeInlineBg: "rgba(245, 244, 237, 0.08)",
-      codeInlineText: "#f0b29c",
+      codeInlineText: "#8fd2ff",
 
       borderColor: "rgba(245, 244, 237, 0.10)",
       borderSubtle: "rgba(245, 244, 237, 0.06)",
       borderStrong: "rgba(245, 244, 237, 0.18)",
-      focusBorder: "rgba(245, 244, 237, 0.28)",
+      focusBorder: "rgba(62, 168, 232, 0.60)",
 
       colorError: "#e56b60",
       colorWarning: "#d8a25e",
       colorSuccess: "#7ab38a",
-      linkColor: "#d97757",
-      selectionBg: "rgba(217, 119, 87, 0.28)",
+      linkColor: "#67c0f5",
+      selectionBg: "rgba(62, 168, 232, 0.28)",
       selectionText: "#f5f4ed",
 
       scrollbarTrack: "transparent",
@@ -468,13 +478,13 @@ export const BUILTIN_THEMES: Record<string, ThemeConfig> = {
 
       composerBg: "#30302e",
       composerBorder: "rgba(245, 244, 237, 0.10)",
-      composerHoverBorder: "rgba(245, 244, 237, 0.18)",
-      composerFocusBorder: "rgba(245, 244, 237, 0.28)",
+      composerHoverBorder: "rgba(245, 244, 237, 0.20)",
+      composerFocusBorder: "rgba(62, 168, 232, 0.60)",
       composerText: "#f5f4ed",
       composerPlaceholder: "#9c9a92",
 
-      imageGenColor1: "#8f8d85",
-      imageGenColor2: "#d97757",
+      imageGenColor1: "#9c9a92",
+      imageGenColor2: "#3ea8e8",
       imageGenColor3: "#6f6d66",
     },
   },
@@ -483,83 +493,83 @@ export const BUILTIN_THEMES: Record<string, ThemeConfig> = {
     name: "Light",
     isDark: false,
     colors: {
-      bgPrimary: "#faf9f5",
-      bgSecondary: "#f2f0ea",
+      bgPrimary: "#f8fafc",
+      bgSecondary: "#f1f5f9",
       bgSurface: "#ffffff",
-      bgElevated: "#f4f2ec",
-      bgHeader: "#faf9f5",
-      surfaceHover: "#eeece5",
-      surfaceActive: "#e7e5dd",
+      bgElevated: "#ffffff",
+      bgHeader: "#f8fafc",
+      surfaceHover: "#e9eff6",
+      surfaceActive: "#dce6f0",
 
-      textPrimary: "#141413",
-      textSecondary: "#3d3d3a",
-      textMuted: "#73726c",
-      textDisabled: "#a5a39c",
+      textPrimary: "#0f172a",
+      textSecondary: "#334155",
+      textMuted: "#52637a",
+      textDisabled: "#8b9bb0",
 
-      accentColor: "#d97757",
-      accentHover: "#c86747",
-      accentActive: "#b95a3b",
-      accentText: "#141413",
+      accentColor: "#1a73a8",
+      accentHover: "#145e8c",
+      accentActive: "#0f4c73",
+      accentText: "#ffffff",
 
       btnBg: "#ffffff",
-      btnText: "#141413",
-      btnHover: "#f2f0ea",
-      btnActive: "#e8e6de",
-      btnDisabledBg: "#f2f0ea",
-      btnDisabledText: "#a5a39c",
+      btnText: "#0f172a",
+      btnHover: "#eef3f8",
+      btnActive: "#e2eaf2",
+      btnDisabledBg: "#f1f5f9",
+      btnDisabledText: "#8b9bb0",
 
       inputBg: "#ffffff",
-      inputText: "#141413",
-      inputBorder: "rgba(20, 20, 19, 0.12)",
-      inputFocus: "rgba(20, 20, 19, 0.30)",
-      inputPlaceholder: "#73726c",
+      inputText: "#0f172a",
+      inputBorder: "rgba(15, 23, 42, 0.14)",
+      inputFocus: "rgba(26, 115, 168, 0.55)",
+      inputPlaceholder: "#64748b",
 
-      bgSidebar: "#f2f0ea",
-      sidebarText: "#3d3d3a",
-      sidebarHover: "rgba(20, 20, 19, 0.05)",
-      sidebarActive: "rgba(20, 20, 19, 0.08)",
-      sidebarBorder: "rgba(20, 20, 19, 0.07)",
+      bgSidebar: "#f1f5f9",
+      sidebarText: "#334155",
+      sidebarHover: "rgba(15, 23, 42, 0.05)",
+      sidebarActive: "rgba(15, 23, 42, 0.09)",
+      sidebarBorder: "rgba(15, 23, 42, 0.09)",
 
-      bgUserMsg: "#f0eee7",
-      userMsgText: "#141413",
+      bgUserMsg: "#e6f0f8",
+      userMsgText: "#0f172a",
       bgAssistantMsg: "transparent",
-      assistantMsgText: "#141413",
-      messageHover: "rgba(20, 20, 19, 0.03)",
-      messageBorder: "rgba(20, 20, 19, 0.08)",
+      assistantMsgText: "#0f172a",
+      messageHover: "rgba(15, 23, 42, 0.03)",
+      messageBorder: "rgba(15, 23, 42, 0.08)",
 
-      codeBg: "#f4f2ec",
-      codeHeaderBg: "#eceae2",
-      codeText: "#22221f",
-      codeBorder: "rgba(20, 20, 19, 0.09)",
-      codeInlineBg: "rgba(20, 20, 19, 0.06)",
-      codeInlineText: "#a13a23",
+      codeBg: "#f1f5f9",
+      codeHeaderBg: "#e6edf4",
+      codeText: "#0f172a",
+      codeBorder: "rgba(15, 23, 42, 0.10)",
+      codeInlineBg: "rgba(15, 23, 42, 0.07)",
+      codeInlineText: "#0e5887",
 
-      borderColor: "rgba(20, 20, 19, 0.10)",
-      borderSubtle: "rgba(20, 20, 19, 0.06)",
-      borderStrong: "rgba(20, 20, 19, 0.18)",
-      focusBorder: "rgba(20, 20, 19, 0.30)",
+      borderColor: "rgba(15, 23, 42, 0.12)",
+      borderSubtle: "rgba(15, 23, 42, 0.07)",
+      borderStrong: "rgba(15, 23, 42, 0.22)",
+      focusBorder: "rgba(26, 115, 168, 0.55)",
 
       colorError: "#b9382c",
       colorWarning: "#996414",
-      colorSuccess: "#2d6f45",
-      linkColor: "#b45335",
-      selectionBg: "rgba(217, 119, 87, 0.22)",
-      selectionText: "#141413",
+      colorSuccess: "#236f50",
+      linkColor: "#156799",
+      selectionBg: "rgba(26, 115, 168, 0.20)",
+      selectionText: "#0f172a",
 
       scrollbarTrack: "transparent",
-      scrollbarThumb: "rgba(20, 20, 19, 0.14)",
-      scrollbarThumbHover: "rgba(20, 20, 19, 0.26)",
+      scrollbarThumb: "rgba(15, 23, 42, 0.18)",
+      scrollbarThumbHover: "rgba(15, 23, 42, 0.30)",
 
       composerBg: "#ffffff",
-      composerBorder: "rgba(20, 20, 19, 0.11)",
-      composerHoverBorder: "rgba(20, 20, 19, 0.20)",
-      composerFocusBorder: "rgba(20, 20, 19, 0.30)",
-      composerText: "#141413",
-      composerPlaceholder: "#73726c",
+      composerBorder: "rgba(15, 23, 42, 0.14)",
+      composerHoverBorder: "rgba(15, 23, 42, 0.24)",
+      composerFocusBorder: "rgba(26, 115, 168, 0.55)",
+      composerText: "#0f172a",
+      composerPlaceholder: "#64748b",
 
-      imageGenColor1: "#b5b2a8",
-      imageGenColor2: "#d97757",
-      imageGenColor3: "#8a877d",
+      imageGenColor1: "#8b9bb0",
+      imageGenColor2: "#1a73a8",
+      imageGenColor3: "#52637a",
     },
   },
   "glass-dark": {
@@ -618,7 +628,7 @@ export const ThemeEngine = {
       name: preset.name.trim() || "Custom Theme",
       backgroundColor: normalizeHex(preset.backgroundColor, "#262624"),
       surfaceColor: normalizeHex(preset.surfaceColor, "#30302e"),
-      accentColor: normalizeHex(preset.accentColor, "#d97757"),
+      accentColor: normalizeHex(preset.accentColor, "#3ea8e8"),
       isGlass: Boolean(preset.isGlass),
       updatedAt: Date.now(),
     };
@@ -646,13 +656,23 @@ export const ThemeEngine = {
 
   // ---- Legacy Glass Config API (retained for compatibility) ----
   getGlassThemeConfig(id: "glass-dark" | "glass-light"): GlassThemeConfig {
+    const base =
+      id === "glass-dark" ? DEFAULT_GLASS_DARK : DEFAULT_GLASS_LIGHT;
     if (typeof localStorage !== "undefined") {
       try {
-        const raw = localStorage.getItem(`ollama_chat_glass_config_${id}`);
+        const storageKey = `ollama_chat_glass_config_${id}`;
+        const raw = localStorage.getItem(storageKey);
         if (raw) {
           const parsed = JSON.parse(raw);
-          const base =
-            id === "glass-dark" ? DEFAULT_GLASS_DARK : DEFAULT_GLASS_LIGHT;
+          const migKey = `ollama_chat_glass_migrated_blue_v1_${id}`;
+          if (!localStorage.getItem(migKey)) {
+            localStorage.setItem(migKey, "1");
+            const oldPrimary = String(parsed?.primaryColor || "").toLowerCase();
+            if (oldPrimary === "#d97757" || oldPrimary === "#c86747" || oldPrimary === "#b95a3b") {
+              localStorage.setItem(storageKey, JSON.stringify(base));
+              return { ...base };
+            }
+          }
           return { ...base, ...parsed, id };
         }
       } catch (e) {
@@ -661,9 +681,7 @@ export const ThemeEngine = {
     } else if (_memoryGlassConfig[id]) {
       return { ..._memoryGlassConfig[id] };
     }
-    return id === "glass-dark"
-      ? { ...DEFAULT_GLASS_DARK }
-      : { ...DEFAULT_GLASS_LIGHT };
+    return { ...base };
   },
 
   saveGlassThemeConfig(config: GlassThemeConfig): void {
@@ -796,7 +814,7 @@ export const ThemeEngine = {
     }
     root.setAttribute("data-theme", config.id);
 
-    const accentRgb = hexToRgb(normalizeHex(colors.accentColor, "#d97757"));
+    const accentRgb = hexToRgb(normalizeHex(colors.accentColor, "#3ea8e8"));
     const dangerRgb = hexToRgb(normalizeHex(colors.colorError, "#e56b60"));
 
     const cssVars: Record<string, string> = {
@@ -902,22 +920,22 @@ export const ThemeEngine = {
         colors.composerPlaceholder || colors.inputPlaceholder || colors.textMuted,
 
       "--image-gen-color-1": colors.imageGenColor1 || "#8f8d85",
-      "--image-gen-color-2": colors.imageGenColor2 || "#d97757",
+      "--image-gen-color-2": colors.imageGenColor2 || "#3ea8e8",
       "--image-gen-color-3": colors.imageGenColor3 || "#6f6d66",
 
-      // Liquid Glass specular & rim tokens
+      // Liquid Glass specular & rim tokens (cool alpine tint in dark glass)
       "--lg-rim-light": isDark
-        ? "rgba(255, 255, 255, 0.28)"
-        : "rgba(255, 255, 255, 0.85)",
+        ? "rgba(206, 234, 255, 0.34)"
+        : "rgba(255, 255, 255, 0.90)",
       "--lg-rim-bottom": isDark
-        ? "rgba(255, 255, 255, 0.08)"
-        : "rgba(20, 20, 19, 0.08)",
+        ? "rgba(150, 206, 248, 0.12)"
+        : "rgba(255, 255, 255, 0.48)",
       "--lg-sheen": isDark
-        ? "rgba(255, 255, 255, 0.12)"
-        : "rgba(255, 255, 255, 0.55)",
+        ? "rgba(190, 224, 250, 0.12)"
+        : "rgba(255, 255, 255, 0.56)",
       "--lg-shadow": isDark
-        ? "0 8px 32px rgba(0, 0, 0, 0.36), 0 1px 0 rgba(255, 255, 255, 0.14) inset, 0 -1px 0 rgba(255, 255, 255, 0.05) inset"
-        : "0 8px 28px rgba(20, 20, 19, 0.10), 0 1px 0 rgba(255, 255, 255, 0.90) inset, 0 -1px 0 rgba(20, 20, 19, 0.05) inset",
+        ? "0 14px 36px rgba(2, 12, 24, 0.42), 0 1px 0 rgba(206, 234, 255, 0.24) inset, 0 -1px 0 rgba(150, 206, 248, 0.08) inset"
+        : "0 12px 30px rgba(10, 32, 54, 0.12), 0 1px 0 rgba(255, 255, 255, 0.92) inset, 0 -1px 0 rgba(255, 255, 255, 0.40) inset",
     };
 
     Object.entries(cssVars).forEach(([key, val]) => {

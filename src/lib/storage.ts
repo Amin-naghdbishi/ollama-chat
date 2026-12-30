@@ -143,7 +143,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   thinkingMode: "auto",
   autoScroll: true,
   enterToSend: true,
-  theme: "dark",
+  theme: "glass-dark",
   language: "en",
   comfyUiEndpoint: "http://127.0.0.1:8188",
   selectedImageModel: null,
@@ -365,6 +365,12 @@ export const Storage = {
       }
       const parsed = JSON.parse(raw);
       if (!Array.isArray(parsed) || parsed.length === 0) return DEFAULT_PROVIDERS;
+      const cleaned = parsed.filter((p: AIProvider) => p?.id !== "gemini-builtin");
+      if (cleaned.length !== parsed.length) {
+        const next = cleaned.length > 0 ? cleaned : DEFAULT_PROVIDERS;
+        Storage.saveProviders(next);
+        return next;
+      }
       return parsed;
     } catch {
       return DEFAULT_PROVIDERS;

@@ -96,9 +96,19 @@ export const AppearanceTab: React.FC<AppearanceTabProps> = ({
       return {
         editingId: null,
         name: isFa ? "تم سفارشی من" : "My Theme",
-        backgroundColor: "#faf9f5",
+        backgroundColor: "#f8fafc",
         surfaceColor: "#ffffff",
-        accentColor: "#d97757",
+        accentColor: "#1a73a8",
+        isGlass: false,
+      };
+    }
+    if (currentThemeId === "dark") {
+      return {
+        editingId: null,
+        name: isFa ? "تم سفارشی من" : "My Theme",
+        backgroundColor: "#262624",
+        surfaceColor: "#2b2b29",
+        accentColor: "#3ea8e8",
         isGlass: false,
       };
     }
@@ -108,7 +118,7 @@ export const AppearanceTab: React.FC<AppearanceTabProps> = ({
       backgroundColor: DEFAULT_CUSTOM_THEME_DRAFT.backgroundColor,
       surfaceColor: DEFAULT_CUSTOM_THEME_DRAFT.surfaceColor,
       accentColor: DEFAULT_CUSTOM_THEME_DRAFT.accentColor,
-      isGlass: false,
+      isGlass: DEFAULT_CUSTOM_THEME_DRAFT.isGlass,
     };
   };
 
@@ -121,6 +131,7 @@ export const AppearanceTab: React.FC<AppearanceTabProps> = ({
 
   useEffect(() => {
     setCustomThemes(ThemeEngine.getCustomThemes());
+    setDraft(getInitialDraft());
   }, [currentThemeId]);
 
   const showNotice = (msg: string) => {
@@ -207,16 +218,16 @@ export const AppearanceTab: React.FC<AppearanceTabProps> = ({
     setCustomThemes(updated);
     setConfirmDeleteId(null);
     if (currentThemeId === id) {
-      onSelectTheme("dark");
+      onSelectTheme("glass-dark");
     }
     if (draft.editingId === id) {
       setDraft({
         editingId: null,
-        name: isFa ? "تم سفارشی من" : "My Theme",
+        name: isFa ? "شیشه آلپاین" : "Alpine Glass",
         backgroundColor: DEFAULT_CUSTOM_THEME_DRAFT.backgroundColor,
         surfaceColor: DEFAULT_CUSTOM_THEME_DRAFT.surfaceColor,
         accentColor: DEFAULT_CUSTOM_THEME_DRAFT.accentColor,
-        isGlass: false,
+        isGlass: DEFAULT_CUSTOM_THEME_DRAFT.isGlass,
       });
     }
   };
@@ -224,13 +235,13 @@ export const AppearanceTab: React.FC<AppearanceTabProps> = ({
   const handleResetDefault = () => {
     setDraft({
       editingId: null,
-      name: isFa ? "تم سفارشی من" : "My Theme",
+      name: isFa ? "شیشه آلپاین" : "Alpine Glass",
       backgroundColor: DEFAULT_CUSTOM_THEME_DRAFT.backgroundColor,
       surfaceColor: DEFAULT_CUSTOM_THEME_DRAFT.surfaceColor,
       accentColor: DEFAULT_CUSTOM_THEME_DRAFT.accentColor,
-      isGlass: false,
+      isGlass: DEFAULT_CUSTOM_THEME_DRAFT.isGlass,
     });
-    onSelectTheme("dark");
+    onSelectTheme("glass-dark");
     showNotice(isFa ? "تم به پیش‌فرض بازگشت" : "Reset to default theme");
   };
 
@@ -264,6 +275,11 @@ export const AppearanceTab: React.FC<AppearanceTabProps> = ({
   };
 
   const builtInModes = [
+    {
+      id: "glass-dark",
+      label: isFa ? "شیشه‌ای" : "Glass",
+      icon: <Sparkles className="w-3.5 h-3.5" strokeWidth={1.6} />,
+    },
     {
       id: "light",
       label: isFa ? "روشن" : "Light",

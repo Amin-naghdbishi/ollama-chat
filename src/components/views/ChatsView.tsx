@@ -490,7 +490,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
   };
 
   return (
-    <div className="flex-1 h-full overflow-y-auto bg-[var(--canvas)] text-[var(--text)] custom-scrollbar">
+    <div className="settings-canvas flex-1 h-full overflow-y-auto bg-[var(--canvas)] text-[var(--text)] custom-scrollbar">
       <div className="mx-auto w-full max-w-[var(--chat-max-width)] px-4 sm:px-6 pt-6 pb-16">
         {/* Top Row */}
         <div className="flex items-center justify-between gap-4 mb-6">

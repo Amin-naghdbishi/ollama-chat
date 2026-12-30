@@ -112,8 +112,10 @@ export default function App() {
     }
   }, [settings.language]);
 
-  // Background Image State (persisted via IndexedDB + localStorage)
-  const [backgroundImageUrl, setBackgroundImageUrl] = useState<string | null>(null);
+  // Background Image State (synchronous default wallpaper + async IndexedDB override)
+  const [backgroundImageUrl, setBackgroundImageUrl] = useState<string | null>(() =>
+    BackgroundStore.getInitialImageSync()
+  );
   const [backgroundSettings, setBackgroundSettings] = useState<BackgroundSettings>(() =>
     BackgroundStore.getSettings()
   );
@@ -121,9 +123,8 @@ export default function App() {
   useEffect(() => {
     let mounted = true;
     void BackgroundStore.loadImage().then((url) => {
-      if (mounted && url) {
-        setBackgroundImageUrl(url);
-      }
+      if (!mounted) return;
+      setBackgroundImageUrl((prev) => (prev === url ? prev : url));
     });
     return () => {
       mounted = false;
@@ -162,16 +163,22 @@ export default function App() {
     });
   }, []);
 
-  // Track Liquid Glass live state (reacts immediately to live preview toggles as well as saved themes)
+  // Track Liquid Glass and Dark/Light live state (reacts immediately to live preview toggles as well as saved themes)
   const [isGlassActive, setIsGlassActive] = useState<boolean>(() =>
     typeof document !== "undefined"
       ? document.documentElement.classList.contains("liquid-glass")
       : false
   );
+  const [isDarkActive, setIsDarkActive] = useState<boolean>(() =>
+    typeof document !== "undefined"
+      ? !document.documentElement.classList.contains("light")
+      : true
+  );
 
   useEffect(() => {
     const sync = () => {
       setIsGlassActive(document.documentElement.classList.contains("liquid-glass"));
+      setIsDarkActive(!document.documentElement.classList.contains("light"));
     };
     sync();
     const observer = new MutationObserver(sync);
@@ -319,6 +326,7 @@ export default function App() {
   const [contextToolModalState, setContextToolModalState] = useState<{
     isOpen: boolean;
     mode: "search_memories" | "search_conversations" | "search_context";
+    initialQuery?: string;
   }>({
     isOpen: false,
     mode: "search_memories",
@@ -432,7 +440,9 @@ export default function App() {
     Storage.saveActiveConversationId(activeConversationId);
   }, [activeConversationId]);
 
+  const selectedModelRef = useRef(selectedModel);
   useEffect(() => {
+    selectedModelRef.current = selectedModel;
     if (selectedModel) {
       Storage.saveSelectedModel(selectedModel);
     }
@@ -485,6 +495,7 @@ export default function App() {
     }
   };
   const checkHealthAndModels = useCallback(async () => {
+    const currentSelectedModel = selectedModelRef.current;
     setConnectionStatus((prev) => ({ ...prev, isChecking: true }));
     const health = await OllamaApi.checkHealth(settings);
     setConnectionStatus(health);
@@ -513,27 +524,27 @@ export default function App() {
         }));
         setModels(convertedModels);
         const exists = convertedModels.some(
-          (m) => m.name === selectedModel || m.model === selectedModel
+          (m) => m.name === currentSelectedModel || m.model === currentSelectedModel
         );
         if (!exists && convertedModels.length > 0) {
           setSelectedModel(convertedModels[0].name);
         }
       } else {
         setModels((prev) => (prev.length > 0 ? prev : FALLBACK_DEMO_MODELS));
-        if (!selectedModel && FALLBACK_DEMO_MODELS.length > 0) {
+        if (!currentSelectedModel && FALLBACK_DEMO_MODELS.length > 0) {
           setSelectedModel(FALLBACK_DEMO_MODELS[0].name);
         }
       }
     } catch (err: any) {
       console.warn("Notice fetching models:", err.message);
       setModels((prev) => (prev.length > 0 ? prev : FALLBACK_DEMO_MODELS));
-      if (!selectedModel && FALLBACK_DEMO_MODELS.length > 0) {
+      if (!currentSelectedModel && FALLBACK_DEMO_MODELS.length > 0) {
         setSelectedModel(FALLBACK_DEMO_MODELS[0].name);
       }
     } finally {
       setIsLoadingModels(false);
     }
-  }, [settings, selectedModel]);
+  }, [settings]);
 
   const checkServicesAndImageModels = useCallback(async () => {
     try {
@@ -1065,10 +1076,15 @@ export default function App() {
     let assistantText = "";
     let thinkingText = "";
     let chunkRafId: number | null = null;
+    let chunkTimerId: number | null = null;
+    let lastFlushAt = 0;
+    let lastActivityPhase: AIActivityPhase | null = null;
     let lastChunkActivity: AIActivityState | null = null;
 
     const flushStreamChunk = () => {
       chunkRafId = null;
+      chunkTimerId = null;
+      lastFlushAt = Date.now();
       const thinkingDuration = thinkingText ? Date.now() - startTime : undefined;
       const elapsed = Date.now() - startTime;
       const approxTokens = estimateTextTokens(assistantText + thinkingText);
@@ -1076,9 +1092,12 @@ export default function App() {
 
       const currentActivityState: AIActivityState = lastChunkActivity || {
         phase: "generating",
-        timestamp: Date.now(),
+        timestamp: startTime,
       };
-      setAiActivityState(currentActivityState);
+      if (lastActivityPhase !== currentActivityState.phase) {
+        lastActivityPhase = currentActivityState.phase;
+        setAiActivityState(currentActivityState);
+      }
 
       setLiveMetrics((prev) => ({
         ...prev,
@@ -1394,16 +1413,26 @@ export default function App() {
             activePhase = "generating";
           }
 
-          lastChunkActivity = {
-            phase: activePhase,
-            timestamp: Date.now(),
-          };
+          if (lastActivityPhase !== activePhase || !lastChunkActivity) {
+            lastChunkActivity = {
+              phase: activePhase,
+              timestamp: startTime,
+            };
+          }
 
-          // Coalesce UI updates to display refresh rate (~60fps) to prevent tearing/flicker lines
-          if (chunkRafId === null && typeof window !== "undefined") {
-            chunkRafId = window.requestAnimationFrame(flushStreamChunk);
-          } else if (typeof window === "undefined") {
+          // Throttle UI markdown updates (~45ms / ~22fps) so streaming feels smooth without layout jitter
+          if (typeof window === "undefined") {
             flushStreamChunk();
+          } else if (chunkRafId === null && chunkTimerId === null) {
+            const sinceLast = Date.now() - lastFlushAt;
+            if (sinceLast >= 45) {
+              chunkRafId = window.requestAnimationFrame(flushStreamChunk);
+            } else {
+              chunkTimerId = window.setTimeout(() => {
+                chunkTimerId = null;
+                chunkRafId = window.requestAnimationFrame(flushStreamChunk);
+              }, 45 - sinceLast);
+            }
           }
         },
       });
@@ -1456,7 +1485,11 @@ export default function App() {
         }
       }
 
-      // Flush any queued animation frame chunk before marking stream finished
+      // Flush any queued chunk before marking stream finished
+      if (chunkTimerId !== null && typeof window !== "undefined") {
+        window.clearTimeout(chunkTimerId);
+        chunkTimerId = null;
+      }
       if (chunkRafId !== null && typeof window !== "undefined") {
         window.cancelAnimationFrame(chunkRafId);
         chunkRafId = null;
@@ -1955,7 +1988,8 @@ export default function App() {
     conversationId: string,
     historyMessages: ChatMessage[],
     assistantMessageId: string,
-    userPrompt: string
+    userPrompt: string,
+    sizeOptions?: { width?: number; height?: number }
   ) => {
     setIsGenerating(true);
     setGlobalError(null);
@@ -2011,6 +2045,8 @@ export default function App() {
         ckptName: currentImageModel,
         savedProfile: savedImageProfile,
         language: settings.language,
+        explicitWidth: sizeOptions?.width,
+        explicitHeight: sizeOptions?.height,
       });
 
       // Phase 1: Synthesize Prompt using Chat Model and Context
@@ -2556,6 +2592,98 @@ export default function App() {
       });
       throw err;
     }
+  };
+
+  /**
+   * AI-Assisted Image Generation Workflow (/aimage):
+   * Uses the chat LLM + configurable default instructions (settings.imagePromptInstructions)
+   * and conversation context to synthesize an optimized prompt for the image model.
+   */
+  const handleAssistedImageGeneration = async (
+    promptText: string,
+    sizeOptions?: { width?: number; height?: number }
+  ) => {
+    if (!promptText.trim()) return;
+
+    let currentConvId = activeConversationId;
+    let historySnapshot: ChatMessage[] = activeConversation?.messages || [];
+
+    if (!currentConvId) {
+      const newConv: Conversation = {
+        id: `conv_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`,
+        title: promptText.slice(0, 36).trim() || "AI Image",
+        modelId: selectedModel || "ollama",
+        messages: [],
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      };
+      currentConvId = newConv.id;
+      historySnapshot = [];
+      setConversations((prev) => [newConv, ...prev]);
+      setActiveConversationId(newConv.id);
+    }
+
+    const userMsgId = `user_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+    const assistantMsgId = `assistant_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+
+    const userMessage: ChatMessage = {
+      id: userMsgId,
+      role: "user",
+      content: promptText,
+      timestamp: Date.now(),
+    };
+
+    const assistantMessage: ChatMessage = {
+      id: assistantMsgId,
+      role: "assistant",
+      content: "",
+      timestamp: Date.now(),
+      imageGeneration: {
+        status: "prompting",
+        originalRequest: promptText,
+        modelUsed: selectedImageModel || imageModels[0] || undefined,
+        width: sizeOptions?.width,
+        height: sizeOptions?.height,
+        createdAt: Date.now(),
+      },
+    };
+
+    setConversations((prev) =>
+      prev.map((c) =>
+        c.id === currentConvId
+          ? {
+              ...c,
+              updatedAt: Date.now(),
+              messages: [...c.messages, userMessage, assistantMessage],
+            }
+          : c
+      )
+    );
+
+    await executeImageGeneration(
+      currentConvId,
+      [...historySnapshot, userMessage],
+      assistantMsgId,
+      promptText,
+      sizeOptions
+    );
+  };
+
+  const handleClearActiveConversation = () => {
+    if (!activeConversationId) return;
+    const convId = activeConversationId;
+    setConversations((prev) =>
+      prev.map((c) =>
+        c.id === convId
+          ? {
+              ...c,
+              messages: [],
+              updatedAt: Date.now(),
+            }
+          : c
+      )
+    );
+    void contextStore.deleteEmbeddingsByConversation(convId).catch(() => {});
   };
 
   /**
@@ -3119,31 +3247,56 @@ export default function App() {
       className="relative flex w-full h-[100dvh] overflow-hidden bg-[var(--canvas)] text-[var(--text)] font-sans-ui antialiased"
       style={{ height: "var(--app-height, 100dvh)", maxHeight: "var(--app-height, 100dvh)" }}
     >
-      {/* Hidden SVG refraction filter + pointer highlight tracking for Liquid Glass */}
+      {/* Hidden SVG refraction filters for Liquid Glass */}
       <GlassFilterSvg enabled={isGlassActive} />
 
-      {/* Persistent full-viewport background wallpaper with live blur & dim */}
-      {backgroundImageUrl && (
+      {/* Persistent full-viewport background wallpaper or ambient liquid glass mesh */}
+      {backgroundImageUrl ? (
         <>
           <div
             aria-hidden="true"
             className="fixed pointer-events-none select-none z-0"
             style={{
-              inset: "-24px",
+              inset: bgBlurPx > 0 ? "-24px" : "0px",
               backgroundImage: `url("${backgroundImageUrl}")`,
               backgroundSize: "cover",
               backgroundPosition: "center",
-              filter: `blur(${bgBlurPx.toFixed(1)}px)`,
-              transform: "scale(1.06)",
+              filter: bgBlurPx > 0 ? `blur(${bgBlurPx.toFixed(1)}px)` : "none",
+              transform: bgBlurPx > 0 ? "scale(1.06)" : "none",
             }}
           />
           <div
             aria-hidden="true"
             className="fixed inset-0 pointer-events-none select-none z-0"
-            style={{ backgroundColor: `rgba(0, 0, 0, ${bgDimAlpha.toFixed(3)})` }}
+            style={
+              isDarkActive
+                ? isGlassActive
+                  ? {
+                      backgroundColor: `rgba(4, 18, 34, ${bgDimAlpha.toFixed(3)})`,
+                      backgroundImage:
+                        "linear-gradient(180deg, rgba(6, 22, 42, 0.48) 0%, rgba(6, 24, 46, 0.22) 42%, rgba(4, 15, 30, 0.16) 100%)",
+                    }
+                  : {
+                      backgroundColor: `rgba(26, 26, 24, ${Math.min(0.92, 0.68 + bgDimAlpha * 0.4).toFixed(3)})`,
+                    }
+                : isGlassActive
+                  ? {
+                      backgroundColor: `rgba(244, 249, 255, ${(0.12 + bgDimAlpha * 0.35).toFixed(3)})`,
+                      backgroundImage:
+                        "linear-gradient(180deg, rgba(244, 249, 255, 0.62) 0%, rgba(242, 248, 255, 0.54) 50%, rgba(235, 244, 252, 0.70) 100%)",
+                    }
+                  : {
+                      backgroundColor: `rgba(250, 252, 255, ${Math.min(0.94, 0.80 + (backgroundSettings.dimPercent ?? 0) * 0.0014).toFixed(3)})`,
+                    }
+            }
           />
         </>
-      )}
+      ) : isGlassActive ? (
+        <div
+          aria-hidden="true"
+          className="liquid-glass-ambient fixed inset-0 pointer-events-none select-none z-0"
+        />
+      ) : null}
 
       {/* Sidebar */}
       <div className="app-sidebar-wrapper relative z-20 flex shrink-0 h-full">
@@ -3271,6 +3424,10 @@ export default function App() {
                 <ChatComposer
                   onSendMessage={handleSendMessage}
                   onDirectImageGeneration={executeDirectImageGeneration}
+                  onAssistedImageGeneration={handleAssistedImageGeneration}
+                  onNewConversation={handleNewConversation}
+                  onClearConversation={handleClearActiveConversation}
+                  onCompactContext={handleCompactNow}
                   defaultImageWidth={activeImageProfile.width}
                   defaultImageHeight={activeImageProfile.height}
                   onStopGeneration={handleStopGeneration}
@@ -3304,9 +3461,16 @@ export default function App() {
                   language={settings.language}
                   draft={drafts[activeConversationId || "new"] || ""}
                   onDraftChange={handleDraftChange}
-                  onOpenContextTool={(tool) => setContextToolModalState({ isOpen: true, mode: tool })}
+                  onOpenContextTool={(tool, initialQuery) =>
+                    setContextToolModalState({ isOpen: true, mode: tool, initialQuery })
+                  }
                   contextMeter={composerContextMeter}
                   onOpenContextInspector={() => navigateToView({ type: "context-explorer" })}
+                  lastAssistantMessage={
+                    [...(activeConversation?.messages || [])]
+                      .reverse()
+                      .find((m) => m.role === "assistant" && m.content?.trim())?.content || ""
+                  }
                 />
               </>
             ) : (
@@ -3320,6 +3484,12 @@ export default function App() {
                     <ChatComposer
                       onSendMessage={handleSendMessage}
                       onDirectImageGeneration={executeDirectImageGeneration}
+                      onAssistedImageGeneration={handleAssistedImageGeneration}
+                      onNewConversation={handleNewConversation}
+                      onClearConversation={handleClearActiveConversation}
+                      onCompactContext={handleCompactNow}
+                      defaultImageWidth={activeImageProfile.width}
+                      defaultImageHeight={activeImageProfile.height}
                       onStopGeneration={handleStopGeneration}
                       isGenerating={isGenerating}
                       selectedModel={selectedModel}
@@ -3351,7 +3521,10 @@ export default function App() {
                       language={settings.language}
                       draft={drafts[activeConversationId || "new"] || ""}
                       onDraftChange={handleDraftChange}
-                      onOpenContextTool={(tool) => setContextToolModalState({ isOpen: true, mode: tool })}
+                      onOpenContextTool={(tool, initialQuery) =>
+                        setContextToolModalState({ isOpen: true, mode: tool, initialQuery })
+                      }
+                      onOpenContextInspector={() => navigateToView({ type: "context-explorer" })}
                       className="w-full shrink-0"
                     />
                   </div>
@@ -3500,8 +3673,9 @@ export default function App() {
       {/* Context & Memory Tools Modal (+ Menu Tools) */}
       <ContextToolsModal
         isOpen={contextToolModalState.isOpen}
-        onClose={() => setContextToolModalState((prev) => ({ ...prev, isOpen: false }))}
+        onClose={() => setContextToolModalState((prev) => ({ ...prev, isOpen: false, initialQuery: "" }))}
         initialMode={contextToolModalState.mode}
+        initialQuery={contextToolModalState.initialQuery}
         conversations={conversations}
         activeConversation={activeConversation}
         onInsertText={handleInsertContextText}

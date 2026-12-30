@@ -28,6 +28,7 @@ interface ContextToolsModalProps {
   onSwitchConversation?: (id: string) => void;
   onOpenContextExplorer?: () => void;
   activeContextReport?: ContextBuildReport | null;
+  initialQuery?: string;
   language?: Language;
 }
 
@@ -41,6 +42,7 @@ export const ContextToolsModal: React.FC<ContextToolsModalProps> = ({
   onSwitchConversation,
   onOpenContextExplorer,
   activeContextReport,
+  initialQuery = "",
   language = "en",
 }) => {
   const t = (key: Parameters<typeof getTranslation>[1]) =>
@@ -56,17 +58,17 @@ export const ContextToolsModal: React.FC<ContextToolsModalProps> = ({
 
   const inputRef = useRef<HTMLInputElement>(null);
 
-  // Sync initialMode when modal opens
+  // Sync initialMode and optional initialQuery when modal opens
   useEffect(() => {
     if (isOpen) {
       setActiveTab(initialMode);
-      setQuery("");
+      setQuery(initialQuery || "");
       setInsertedId(null);
       setTimeout(() => {
         inputRef.current?.focus();
       }, 50);
     }
-  }, [isOpen, initialMode]);
+  }, [isOpen, initialMode, initialQuery]);
 
   // Handle ESC key
   useEffect(() => {

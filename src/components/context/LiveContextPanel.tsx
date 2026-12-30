@@ -151,7 +151,7 @@ export const LiveContextPanel: React.FC<LiveContextPanelProps> = ({
 
   if (!conversation || !buildResult) {
     return (
-      <div className="p-10 text-center text-[13.5px] text-[var(--text-3)]">
+      <div className="p-10 text-center text-[13.5px] text-[var(--text-2)]">
         {t("ctxNoActiveConv")}
       </div>
     );
@@ -229,7 +229,7 @@ export const LiveContextPanel: React.FC<LiveContextPanelProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="space-y-0.5">
             <h3 className="text-[15px] font-medium text-[var(--text)]">{t("ctxBudgetTitle")}</h3>
-            <p className="text-[12.5px] font-mono tabular-nums text-[var(--text-3)]">
+            <p className="text-[12.5px] font-mono tabular-nums text-[var(--text-2)]">
               {report.usedTokens.toLocaleString()} {t("ctxUsedOf")} {budget.inputBudget.toLocaleString()} tok
               {" "}({report.utilizationPercent}% · {report.tokenSource === "measured" ? t("ctxMeasured") : t("ctxEstimated")})
               {" "}· num_ctx {budget.numCtx.toLocaleString()}
@@ -286,11 +286,11 @@ export const LiveContextPanel: React.FC<LiveContextPanelProps> = ({
           })}
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2 text-[12px] font-mono tabular-nums text-[var(--text-3)]">
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2 text-[12px] font-mono tabular-nums text-[var(--text-2)]">
           {segments.map((seg) => (
             <div key={seg.key} className="flex items-center justify-between gap-2">
               <span className="truncate">{seg.label}</span>
-              <span className="text-[var(--text-2)]">{seg.value.toLocaleString()}</span>
+              <span className="text-[var(--text)]">{seg.value.toLocaleString()}</span>
             </div>
           ))}
         </div>
@@ -306,28 +306,28 @@ export const LiveContextPanel: React.FC<LiveContextPanelProps> = ({
             <button
               type="button"
               onClick={() => setShowCompactPreview(false)}
-              className="text-[var(--text-3)] hover:text-[var(--text)] cursor-pointer"
+              className="text-[var(--text-2)] hover:text-[var(--text)] cursor-pointer"
             >
               <X className="w-4 h-4" strokeWidth={1.6} />
             </button>
           </div>
           {compactPreviewStats.eligibleCount === 0 && compactPreviewStats.tier1Replacements === 0 ? (
-            <p className="text-[13px] text-[var(--text-3)]">{t("ctxNoEligibleTurns")}</p>
+            <p className="text-[13px] text-[var(--text-2)]">{t("ctxNoEligibleTurns")}</p>
           ) : (
             <div className="flex flex-wrap items-center justify-between gap-4 text-[12.5px] font-mono tabular-nums">
               <div className="flex flex-wrap gap-6">
                 <div>
-                  <span className="text-[var(--text-3)] block">{t("ctxBefore")}</span>
+                  <span className="text-[var(--text-2)] block">{t("ctxBefore")}</span>
                   <span className="text-[var(--text)]">
                     {compactPreviewStats.eligibleCount} msgs · ~{compactPreviewStats.beforeTokens} tok
                   </span>
                 </div>
                 <div>
-                  <span className="text-[var(--text-3)] block">{t("ctxAfter")}</span>
+                  <span className="text-[var(--text-2)] block">{t("ctxAfter")}</span>
                   <span className="text-[var(--success-token)]">1 rolling summary</span>
                 </div>
                 <div>
-                  <span className="text-[var(--text-3)] block">Tier 1</span>
+                  <span className="text-[var(--text-2)] block">Tier 1</span>
                   <span className="text-[var(--text)]">
                     {compactPreviewStats.tier1Replacements} items (~{compactPreviewStats.tier1Saved} tok)
                   </span>
@@ -377,7 +377,7 @@ export const LiveContextPanel: React.FC<LiveContextPanelProps> = ({
           <div className="flex items-center gap-2">
             <h4 className="text-[15px] font-medium text-[var(--text)]">{t("ctxSummaryEditor")}</h4>
             {activeSummary && (
-              <span className="font-mono text-[12px] text-[var(--text-3)]">
+              <span className="font-mono text-[12px] text-[var(--text-2)]">
                 v{activeSummary.version} · {activeSummary.coveredMessageIds.length} msgs
               </span>
             )}
@@ -420,7 +420,7 @@ export const LiveContextPanel: React.FC<LiveContextPanelProps> = ({
         {editingSummary ? (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <label className="sm:col-span-2 space-y-1">
-              <span className="text-[12.5px] text-[var(--text-3)]">{t("ctxSummaryGoal")}</span>
+              <span className="text-[12.5px] text-[var(--text-2)]">{t("ctxSummaryGoal")}</span>
               <input
                 dir="auto"
                 value={draftGoal}
@@ -436,7 +436,7 @@ export const LiveContextPanel: React.FC<LiveContextPanelProps> = ({
               { label: t("ctxSummaryArtifacts"), val: draftArtifacts, set: setDraftArtifacts },
             ].map((field) => (
               <label key={field.label} className="space-y-1">
-                <span className="text-[12.5px] text-[var(--text-3)]">{field.label}</span>
+                <span className="text-[12.5px] text-[var(--text-2)]">{field.label}</span>
                 <textarea
                   dir="auto"
                   rows={3}
@@ -451,7 +451,7 @@ export const LiveContextPanel: React.FC<LiveContextPanelProps> = ({
           <div className="space-y-2.5 text-[13.5px] text-[var(--text-2)]">
             {activeSummary.goal && (
               <p dir="auto">
-                <span className="text-[var(--text-3)]">{t("ctxSummaryGoal")}: </span>
+                <span className="text-[var(--text-2)]">{t("ctxSummaryGoal")}: </span>
                 <span className="text-[var(--text)]">{activeSummary.goal}</span>
               </p>
             )}
@@ -466,9 +466,9 @@ export const LiveContextPanel: React.FC<LiveContextPanelProps> = ({
                 .filter((g) => g.items.length > 0)
                 .map((group) => (
                   <div key={group.label} className="space-y-1 pt-2 border-t border-[var(--border-subtle-token)]">
-                    <div className="text-[12px] font-medium text-[var(--text-3)]">{group.label}</div>
+                    <div className="text-[12px] font-medium text-[var(--text-2)]">{group.label}</div>
                     {group.items.map((item, idx) => (
-                      <div key={idx} dir="auto" className="leading-snug text-[var(--text-2)]">
+                      <div key={idx} dir="auto" className="leading-snug text-[var(--text)]">
                         • {item.text}
                       </div>
                     ))}
@@ -477,12 +477,12 @@ export const LiveContextPanel: React.FC<LiveContextPanelProps> = ({
             </div>
           </div>
         ) : (
-          <p className="text-[13px] text-[var(--text-3)]">{t("ctxNoEligibleTurns")}</p>
+          <p className="text-[13px] text-[var(--text-2)]">{t("ctxNoEligibleTurns")}</p>
         )}
 
         {summaryHistory.length > 0 && (
           <div className="pt-3 space-y-1.5">
-            <div className="text-[12px] text-[var(--text-3)] flex items-center gap-1.5">
+            <div className="text-[12px] text-[var(--text-2)] flex items-center gap-1.5">
               <History className="w-3.5 h-3.5" strokeWidth={1.6} />
               <span>
                 {t("ctxVersionHistory")} ({summaryHistory.length})
@@ -495,7 +495,7 @@ export const LiveContextPanel: React.FC<LiveContextPanelProps> = ({
                   <div key={ver.id} className="flex items-center justify-between gap-2 py-1.5 text-[12px] font-mono">
                     <div className="flex items-center gap-2 min-w-0">
                       <span className="text-[var(--text)]">v{ver.version}</span>
-                      <span className="text-[var(--text-3)] truncate">
+                      <span className="text-[var(--text-2)] truncate">
                         {ver.coveredMessageIds.length} msgs · {ver.goal || "—"}
                       </span>
                       {ver.invalidated && <span className="text-[var(--danger)]">({t("ctxInvalidatedBadge")})</span>}
@@ -523,7 +523,7 @@ export const LiveContextPanel: React.FC<LiveContextPanelProps> = ({
           <h4 className="text-[15px] font-medium text-[var(--text)]">
             {t("ctxItemsTitle")} ({report.items.length})
           </h4>
-          <span className="text-[11.5px] font-mono text-[var(--text-3)]">
+          <span className="text-[11.5px] font-mono text-[var(--text-2)]">
             {report.assemblyOrder.join(" → ")}
           </span>
         </div>
@@ -539,16 +539,16 @@ export const LiveContextPanel: React.FC<LiveContextPanelProps> = ({
               <div
                 key={item.id}
                 className={`py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
-                  item.included ? "opacity-100" : "opacity-55"
+                  item.included ? "opacity-100" : "opacity-80"
                 }`}
               >
                 <div className="min-w-0 space-y-0.5">
                   <div className="flex flex-wrap items-center gap-2 text-[13px]">
-                    <span className="font-mono text-[11.5px] text-[var(--text-3)]">{item.kind}</span>
+                    <span className="font-mono text-[11.5px] text-[var(--text-2)]">{item.kind}</span>
                     <span dir="auto" className="font-medium text-[var(--text)] truncate">
                       {item.label}
                     </span>
-                    <span className="font-mono text-[11.5px] tabular-nums text-[var(--text-3)]">
+                    <span className="font-mono text-[11.5px] tabular-nums text-[var(--text-2)]">
                       ~{item.tokens} tok
                     </span>
                     <span
@@ -559,9 +559,9 @@ export const LiveContextPanel: React.FC<LiveContextPanelProps> = ({
                       {item.included ? t("ctxIncluded") : t("ctxExcluded")}
                     </span>
                   </div>
-                  <div className="text-[12px] text-[var(--text-3)] truncate">{item.reason}</div>
+                  <div className="text-[12px] text-[var(--text-2)] truncate">{item.reason}</div>
                   {item.preview && (
-                    <div dir="auto" className="text-[12px] text-[var(--text-2)] truncate">
+                    <div dir="auto" className="text-[12px] text-[var(--text)] truncate">
                       {item.preview}
                     </div>
                   )}
@@ -575,7 +575,7 @@ export const LiveContextPanel: React.FC<LiveContextPanelProps> = ({
                       className={`p-1.5 rounded-[var(--radius-control)] transition-colors cursor-pointer ${
                         isPinned
                           ? "text-[var(--accent)] bg-[var(--accent-soft)]"
-                          : "text-[var(--text-3)] hover:text-[var(--text)] hover:bg-[var(--surface-hover)]"
+                          : "text-[var(--text-2)] hover:text-[var(--text)] hover:bg-[var(--surface-hover)]"
                       }`}
                       title={isPinned ? t("unpinChat") : t("pinChat")}
                     >
@@ -587,7 +587,7 @@ export const LiveContextPanel: React.FC<LiveContextPanelProps> = ({
                       className={`p-1.5 rounded-[var(--radius-control)] transition-colors cursor-pointer ${
                         isExcluded
                           ? "text-[var(--success-token)] hover:bg-[var(--surface-hover)]"
-                          : "text-[var(--text-3)] hover:text-[var(--text)] hover:bg-[var(--surface-hover)]"
+                          : "text-[var(--text-2)] hover:text-[var(--text)] hover:bg-[var(--surface-hover)]"
                       }`}
                       title={isExcluded ? t("ctxRestore") : t("ctxExclude")}
                     >
@@ -596,7 +596,7 @@ export const LiveContextPanel: React.FC<LiveContextPanelProps> = ({
                     <button
                       type="button"
                       onClick={() => onJumpToMessage(msgId)}
-                      className="p-1.5 rounded-[var(--radius-control)] text-[var(--text-3)] hover:text-[var(--text)] hover:bg-[var(--surface-hover)] cursor-pointer transition-colors"
+                      className="p-1.5 rounded-[var(--radius-control)] text-[var(--text-2)] hover:text-[var(--text)] hover:bg-[var(--surface-hover)] cursor-pointer transition-colors"
                       title={t("ctxJumpToMsg")}
                     >
                       <ArrowUpRight className="w-3.5 h-3.5" strokeWidth={1.6} />
@@ -614,7 +614,7 @@ export const LiveContextPanel: React.FC<LiveContextPanelProps> = ({
         <h4 className="text-[15px] font-medium text-[var(--text)]">{t("ctxConvSettings")}</h4>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-[13px]">
           <label className="space-y-1">
-            <span className="text-[12px] text-[var(--text-3)]">num_ctx</span>
+            <span className="text-[12px] text-[var(--text-2)]">num_ctx</span>
             <input
               type="number"
               min={512}
@@ -631,7 +631,7 @@ export const LiveContextPanel: React.FC<LiveContextPanelProps> = ({
           </label>
 
           <label className="space-y-1">
-            <span className="text-[12px] text-[var(--text-3)]">{t("ctxReserve")}</span>
+            <span className="text-[12px] text-[var(--text-2)]">{t("ctxReserve")}</span>
             <input
               type="number"
               min={128}
@@ -648,7 +648,7 @@ export const LiveContextPanel: React.FC<LiveContextPanelProps> = ({
           </label>
 
           <label className="space-y-1">
-            <span className="text-[12px] text-[var(--text-3)]">{t("preserveTurns")}</span>
+            <span className="text-[12px] text-[var(--text-2)]">{t("preserveTurns")}</span>
             <input
               type="number"
               min={1}
@@ -665,7 +665,7 @@ export const LiveContextPanel: React.FC<LiveContextPanelProps> = ({
           </label>
 
           <label className="space-y-1">
-            <span className="text-[12px] text-[var(--text-3)]">{t("triggerThreshold")} (%)</span>
+            <span className="text-[12px] text-[var(--text-2)]">{t("triggerThreshold")} (%)</span>
             <input
               type="number"
               min={30}
@@ -682,7 +682,7 @@ export const LiveContextPanel: React.FC<LiveContextPanelProps> = ({
           </label>
 
           <label className="space-y-1">
-            <span className="text-[12px] text-[var(--text-3)]">{t("ctxSummarizerModel")}</span>
+            <span className="text-[12px] text-[var(--text-2)]">{t("ctxSummarizerModel")}</span>
             <select
               value={convSettings.summarizerModel || ""}
               onChange={(e) =>
@@ -693,9 +693,9 @@ export const LiveContextPanel: React.FC<LiveContextPanelProps> = ({
               }
               className="w-full px-3 py-1.5 rounded-[var(--radius-control)] bg-[var(--surface)] border border-[var(--border)] font-mono text-[var(--text)] focus:outline-none focus:border-[var(--focus-border)]"
             >
-              <option value="">{t("ctxSameAsChatModel")}</option>
+              <option value="" className="bg-[var(--surface-raised)] text-[var(--text)]">{t("ctxSameAsChatModel")}</option>
               {models.map((m) => (
-                <option key={m.name} value={m.name}>
+                <option key={m.name} value={m.name} className="bg-[var(--surface-raised)] text-[var(--text)]">
                   {m.name}
                 </option>
               ))}
@@ -703,7 +703,7 @@ export const LiveContextPanel: React.FC<LiveContextPanelProps> = ({
           </label>
 
           <label className="space-y-1">
-            <span className="text-[12px] text-[var(--text-3)]">{t("ctxEmbeddingModel")}</span>
+            <span className="text-[12px] text-[var(--text-2)]">{t("ctxEmbeddingModel")}</span>
             <select
               value={convSettings.embeddingModel || ""}
               onChange={(e) =>
@@ -714,9 +714,9 @@ export const LiveContextPanel: React.FC<LiveContextPanelProps> = ({
               }
               className="w-full px-3 py-1.5 rounded-[var(--radius-control)] bg-[var(--surface)] border border-[var(--border)] font-mono text-[var(--text)] focus:outline-none focus:border-[var(--focus-border)]"
             >
-              <option value="">{t("ctxKeywordFallbackOnly")}</option>
+              <option value="" className="bg-[var(--surface-raised)] text-[var(--text)]">{t("ctxKeywordFallbackOnly")}</option>
               {models.map((m) => (
-                <option key={m.name} value={m.name}>
+                <option key={m.name} value={m.name} className="bg-[var(--surface-raised)] text-[var(--text)]">
                   {m.name}
                 </option>
               ))}

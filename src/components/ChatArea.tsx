@@ -1,4 +1,4 @@
-import React, { useRef, useEffect, useState, useCallback } from "react";
+import React, { useRef, useEffect, useState, useCallback, useMemo } from "react";
 import { ArrowDown, AlertCircle } from "lucide-react";
 import { ChatMessage, OllamaModel, AIActivityState, FileAttachment } from "../types";
 import { CompactionMarker } from "../lib/context/types";
@@ -37,6 +37,8 @@ interface ChatAreaProps {
   onOpenContextPanel?: () => void;
 }
 
+const STICK_BOTTOM_THRESHOLD_PX = 32;
+
 export const ChatArea: React.FC<ChatAreaProps> = ({
   messages,
   selectedModel,
@@ -60,9 +62,13 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   const [showScrollBottom, setShowScrollBottom] = useState(false);
   const [activeQuestionId, setActiveQuestionId] = useState<string | null>(null);
   const isAutoScrollAllowed = useRef(true);
+  const isProgrammaticScrollRef = useRef(false);
+  const lastScrollTopRef = useRef(0);
   const scrollRafRef = useRef<number | null>(null);
   const activeQuestionRafRef = useRef<number | null>(null);
   const lastTouchYRef = useRef<number | null>(null);
+  const prevMsgCountRef = useRef(messages.length);
+  const prevFirstMsgIdRef = useRef<string | null>(messages[0]?.id ?? null);
 
   const t = (key: Parameters<typeof getTranslation>[1]) => getTranslation(language, key);
 
@@ -86,23 +92,40 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         }
       }
     }
-    setActiveQuestionId(closestId);
+    setActiveQuestionId((prev) => (prev === closestId ? prev : closestId));
   }, [messages]);
 
-  const handleScroll = () => {
-    if (!scrollRef.current) return;
-    const { scrollTop, scrollHeight, clientHeight } = scrollRef.current;
-    const distanceFromBottom = scrollHeight - scrollTop - clientHeight;
+  const pauseAutoScroll = useCallback(() => {
+    isAutoScrollAllowed.current = false;
+    setShowScrollBottom((prev) => (prev ? prev : true));
+  }, []);
 
-    if (distanceFromBottom > 100) {
-      isAutoScrollAllowed.current = false;
-      setShowScrollBottom(true);
-    } else {
-      isAutoScrollAllowed.current = true;
-      setShowScrollBottom(false);
+  const handleScroll = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const { scrollTop, scrollHeight, clientHeight } = el;
+    const distanceFromBottom = scrollHeight - scrollTop - clientHeight;
+    const scrolledUp = scrollTop < lastScrollTopRef.current - 2;
+    lastScrollTopRef.current = scrollTop;
+
+    if (isProgrammaticScrollRef.current) {
+      isProgrammaticScrollRef.current = false;
+      return;
     }
 
-    if (activeQuestionRafRef.current === null) {
+    if (scrolledUp) {
+      // Immediately honor upward scroll even if still close to the bottom
+      isAutoScrollAllowed.current = false;
+      setShowScrollBottom((prev) => (prev ? prev : true));
+    } else if (distanceFromBottom <= STICK_BOTTOM_THRESHOLD_PX) {
+      // Re-enable auto-scroll only once the user genuinely reaches the bottom
+      isAutoScrollAllowed.current = true;
+      setShowScrollBottom((prev) => (prev ? false : prev));
+    } else if (!isAutoScrollAllowed.current) {
+      setShowScrollBottom((prev) => (prev ? prev : true));
+    }
+
+    if (!isGenerating && activeQuestionRafRef.current === null) {
       activeQuestionRafRef.current = window.requestAnimationFrame(() => {
         activeQuestionRafRef.current = null;
         updateActiveQuestion();
@@ -111,10 +134,12 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   };
 
   const scrollToBottom = useCallback((smooth = true) => {
-    if (!scrollRef.current) return;
+    const el = scrollRef.current;
+    if (!el) return;
     if (smooth) {
-      scrollRef.current.scrollTo({
-        top: scrollRef.current.scrollHeight,
+      isProgrammaticScrollRef.current = true;
+      el.scrollTo({
+        top: el.scrollHeight,
         behavior: "smooth",
       });
       return;
@@ -122,8 +147,11 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     if (scrollRafRef.current === null) {
       scrollRafRef.current = window.requestAnimationFrame(() => {
         scrollRafRef.current = null;
-        if (scrollRef.current && isAutoScrollAllowed.current) {
-          scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+        const container = scrollRef.current;
+        if (container && isAutoScrollAllowed.current) {
+          isProgrammaticScrollRef.current = true;
+          container.scrollTop = container.scrollHeight;
+          lastScrollTopRef.current = container.scrollTop;
         }
       });
     }
@@ -139,18 +167,46 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   const handleSelectQuestion = (messageId: string) => {
     const el = document.getElementById(`message-${messageId}`);
     if (el && scrollRef.current) {
+      isProgrammaticScrollRef.current = true;
       el.scrollIntoView({ behavior: "smooth", block: "start" });
       setActiveQuestionId(messageId);
-      isAutoScrollAllowed.current = false;
-      setShowScrollBottom(true);
+      pauseAutoScroll();
     }
   };
 
+  // Detect conversation switch or newly sent user prompt so we snap down once
+  const lastMsg = messages[messages.length - 1];
+  const lastMsgContentLen = lastMsg?.content?.length ?? 0;
+  const lastMsgThinkingLen = lastMsg?.thinkingContent?.length ?? 0;
+  const firstMsgId = messages[0]?.id ?? null;
+
   useEffect(() => {
+    const conversationChanged = firstMsgId !== prevFirstMsgIdRef.current;
+    const newUserMessageAdded =
+      messages.length > prevMsgCountRef.current && lastMsg?.role === "user";
+
+    prevFirstMsgIdRef.current = firstMsgId;
+    prevMsgCountRef.current = messages.length;
+
+    if (conversationChanged || newUserMessageAdded) {
+      isAutoScrollAllowed.current = true;
+      setShowScrollBottom(false);
+      scrollToBottom(false);
+      return;
+    }
+
     if (isAutoScrollAllowed.current) {
       scrollToBottom(false);
     }
-  }, [messages, isGenerating, scrollToBottom]);
+  }, [
+    messages.length,
+    firstMsgId,
+    lastMsg?.id,
+    lastMsg?.role,
+    lastMsgContentLen,
+    lastMsgThinkingLen,
+    scrollToBottom,
+  ]);
 
   useEffect(() => {
     updateActiveQuestion();
@@ -169,7 +225,14 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         window.visualViewport?.removeEventListener("resize", handleViewportResize);
       };
     }
-  }, []);
+  }, [scrollToBottom]);
+
+  const lastAssistantId = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      if (messages[i].role === "assistant") return messages[i].id;
+    }
+    return null;
+  }, [messages]);
 
   if (messages.length === 0) {
     return (
@@ -178,8 +241,6 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
       </div>
     );
   }
-
-  const lastAssistantMsg = [...messages].reverse().find((m) => m.role === "assistant");
 
   return (
     <div className="relative flex-1 overflow-hidden flex flex-col min-h-0">
@@ -195,7 +256,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         ref={scrollRef}
         onScroll={handleScroll}
         onWheel={(e) => {
-          if (e.deltaY < 0) isAutoScrollAllowed.current = false;
+          if (e.deltaY < 0) pauseAutoScroll();
         }}
         onTouchStart={(e) => {
           lastTouchYRef.current = e.touches[0]?.clientY ?? null;
@@ -203,8 +264,8 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         onTouchMove={(e) => {
           const y = e.touches[0]?.clientY;
           if (typeof y === "number" && lastTouchYRef.current !== null) {
-            if (y - lastTouchYRef.current > 6) {
-              isAutoScrollAllowed.current = false;
+            if (y - lastTouchYRef.current > 3) {
+              pauseAutoScroll();
             }
             lastTouchYRef.current = y;
           }
@@ -215,6 +276,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         style={{
           WebkitOverflowScrolling: "touch",
           overscrollBehaviorY: "contain",
+          overflowAnchor: "none",
         }}
         className="flex-1 overflow-y-auto px-4 sm:px-6 pt-4 pb-10 custom-scrollbar"
       >
@@ -232,9 +294,9 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                   onStopImage={onStopImage}
                   onEdit={onEditMessage}
                   onDelete={onDeleteMessage}
-                  isLastAssistantMessage={lastAssistantMsg?.id === msg.id}
+                  isLastAssistantMessage={lastAssistantId === msg.id}
                   isStreaming={msg.isStreaming}
-                  activeActivityState={lastAssistantMsg?.id === msg.id ? activeActivityState : undefined}
+                  activeActivityState={lastAssistantId === msg.id ? activeActivityState : undefined}
                   language={language}
                   selectedModel={selectedModel}
                   onApplyImageEdit={onApplyImageEdit}
@@ -245,7 +307,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                     <button
                       type="button"
                       onClick={onOpenContextPanel}
-                      className="text-[12px] text-[var(--text-3)] hover:text-[var(--text)] transition-colors duration-[150ms] flex items-center gap-1.5 cursor-pointer tabular-nums"
+                      className="text-[12px] text-[var(--text-2)] hover:text-[var(--text)] transition-colors duration-[150ms] flex items-center gap-1.5 cursor-pointer tabular-nums"
                     >
                       <span>{t("ctxMarkerPrefix")}</span>
                       <span aria-hidden="true">·</span>

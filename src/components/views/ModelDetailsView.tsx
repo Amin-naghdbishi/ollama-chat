@@ -85,8 +85,8 @@ export const ModelDetailsView: React.FC<ModelDetailsViewProps> = ({
   const digest = currentModelObj?.digest || "Not available";
 
   return (
-    <div className="flex-1 flex flex-col h-full overflow-hidden bg-[var(--canvas)] text-[var(--text)] font-sans-ui">
-      <header className="h-14 border-b border-[var(--border-subtle-token)] px-4 sm:px-6 flex items-center justify-between shrink-0 bg-[var(--canvas)]">
+    <div className="settings-canvas flex-1 flex flex-col h-full overflow-hidden bg-[var(--canvas)] text-[var(--text)] font-sans-ui">
+      <header className="settings-header h-14 border-b border-[var(--border-subtle-token)] px-4 sm:px-6 flex items-center justify-between shrink-0 bg-[var(--canvas)]">
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"

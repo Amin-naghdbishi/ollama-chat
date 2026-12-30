@@ -1,3 +1,4 @@
+import "dotenv/config";
 import express from "express";
 import path from "path";
 import fs from "fs";
@@ -8,6 +9,88 @@ import crypto from "crypto";
 import { createServer as createViteServer } from "vite";
 import { serviceManager } from "./src/server/serviceManager";
 import { accountStore } from "./src/server/accountStore";
+
+const SAFE_IMAGE_MIME_TO_EXT: Record<string, string> = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/jpg": "jpg",
+  "image/webp": "webp",
+  "image/gif": "gif",
+};
+
+const EXT_TO_IMAGE_MIME: Record<string, string> = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".gif": "image/gif",
+};
+
+function isBlockedMetadataHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (!host) return true;
+  if (
+    host === "metadata.google.internal" ||
+    host === "metadata.goog" ||
+    host === "169.254.169.254" ||
+    host === "::ffff:169.254.169.254"
+  ) {
+    return true;
+  }
+  // Block IPv4 link-local (169.254.0.0/16) and IPv4-mapped link-local
+  if (/^169\.254\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
+  if (/^::ffff:169\.254\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
+  // Block IPv6 link-local (fe80::/10)
+  if (/^fe[89ab][0-9a-f]*:/.test(host)) return true;
+  return false;
+}
+
+type ProxyTargetValidation = { ok: boolean; url?: URL; error?: string };
+
+/**
+ * Validates outbound proxy targets while keeping local Ollama/ComfyUI/LAN endpoints working.
+ */
+function validateProxyTargetUrl(
+  rawUrl: string,
+  options: { allowWs?: boolean } = {}
+): ProxyTargetValidation {
+  const trimmed = (rawUrl || "").trim();
+  if (!trimmed) {
+    return { ok: false, error: "Target URL is empty." };
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return { ok: false, error: "Invalid target URL." };
+  }
+
+  const allowedProtocols = options.allowWs
+    ? ["http:", "https:", "ws:", "wss:"]
+    : ["http:", "https:"];
+  if (!allowedProtocols.includes(parsed.protocol)) {
+    return { ok: false, error: `Unsupported URL protocol: ${parsed.protocol}` };
+  }
+  if (isBlockedMetadataHost(parsed.hostname)) {
+    return { ok: false, error: "Target host is not allowed." };
+  }
+  return { ok: true, url: parsed };
+}
+
+function resolveConfinedPath(baseDir: string, rawId: string): string | null {
+  const safeFilename = path.basename(rawId || "");
+  if (!safeFilename || safeFilename === "." || safeFilename === "..") return null;
+  const resolvedBase = path.resolve(baseDir);
+  const resolvedTarget = path.resolve(resolvedBase, safeFilename);
+  if (!resolvedTarget.startsWith(resolvedBase + path.sep)) return null;
+  return resolvedTarget;
+}
+
+function writeJsonAtomic(filePath: string, data: unknown): void {
+  const tmpPath = `${filePath}.${crypto.randomBytes(4).toString("hex")}.tmp`;
+  fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), "utf-8");
+  fs.renameSync(tmpPath, filePath);
+}
 
 async function startServer() {
   const app = express();
@@ -28,11 +111,45 @@ async function startServer() {
   // JSON middleware
   app.use(express.json({ limit: "50mb" }));
 
-  // CORS Middleware for local API proxy
+  const isHttpsRequest = (req: express.Request): boolean => {
+    const xfProto = String(req.headers["x-forwarded-proto"] || "").split(",")[0].trim().toLowerCase();
+    return Boolean(req.secure || xfProto === "https");
+  };
+
+  const getRequestHost = (req: express.Request): string => {
+    const xfHost = String(req.headers["x-forwarded-host"] || "").split(",")[0].trim();
+    return (xfHost || String(req.headers.host || "")).toLowerCase();
+  };
+
+  const isSameOrigin = (req: express.Request): boolean => {
+    const originHeader = req.headers.origin;
+    if (!originHeader || typeof originHeader !== "string") return true;
+    const reqHost = getRequestHost(req);
+    if (!reqHost) return false;
+    try {
+      const originUrl = new URL(originHeader);
+      return originUrl.host.toLowerCase() === reqHost;
+    } catch {
+      return false;
+    }
+  };
+
+  // CORS Middleware: never expose wildcard CORS on cookie-authenticated /api/auth/* routes
   app.use((req, res, next) => {
-    res.header("Access-Control-Allow-Origin", "*");
-    res.header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS, PATCH");
-    res.header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Ollama-Endpoint, X-ComfyUI-Endpoint, X-Target-URL, X-Target-API-Key, X-Target-Org-Id, X-Proxy-URL, X-Title, HTTP-Referer");
+    const isAuthRoute = req.path.startsWith("/api/auth");
+    if (isAuthRoute) {
+      if (req.headers.origin && isSameOrigin(req)) {
+        res.header("Access-Control-Allow-Origin", String(req.headers.origin));
+        res.header("Access-Control-Allow-Credentials", "true");
+        res.header("Vary", "Origin");
+      }
+      res.header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS, PATCH");
+      res.header("Access-Control-Allow-Headers", "Content-Type, Authorization");
+    } else {
+      res.header("Access-Control-Allow-Origin", "*");
+      res.header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS, PATCH");
+      res.header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Ollama-Endpoint, X-ComfyUI-Endpoint, X-Target-URL, X-Target-API-Key, X-Target-Org-Id, X-Proxy-URL, X-Title, HTTP-Referer");
+    }
     if (req.method === "OPTIONS") {
       res.sendStatus(204);
       return;
@@ -74,16 +191,31 @@ async function startServer() {
     }
     return undefined;
   };
-  const setSessionCookie = (res: express.Response, token: string) => {
+  const setSessionCookie = (req: express.Request, res: express.Response, token: string) => {
     const maxAgeSec = 30 * 24 * 60 * 60;
+    const attrs = isHttpsRequest(req)
+      ? "HttpOnly; SameSite=None; Secure; Partitioned"
+      : "HttpOnly; SameSite=Lax";
     res.setHeader(
       "Set-Cookie",
-      `${SESSION_COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSec}`
+      `${SESSION_COOKIE}=${encodeURIComponent(token)}; Path=/; ${attrs}; Max-Age=${maxAgeSec}`
     );
   };
-  const clearSessionCookie = (res: express.Response) => {
-    res.setHeader("Set-Cookie", `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`);
+  const clearSessionCookie = (req: express.Request, res: express.Response) => {
+    const attrs = isHttpsRequest(req)
+      ? "HttpOnly; SameSite=None; Secure; Partitioned"
+      : "HttpOnly; SameSite=Lax";
+    res.setHeader("Set-Cookie", `${SESSION_COOKIE}=; Path=/; ${attrs}; Max-Age=0`);
   };
+
+  // Enforce same-origin check on cookie-authenticated mutations when Origin header is present
+  app.use("/api/auth", (req, res, next) => {
+    if (["POST", "PUT", "PATCH", "DELETE"].includes(req.method.toUpperCase()) && !isSameOrigin(req)) {
+      res.status(403).json({ error: "Cross-origin request rejected." });
+      return;
+    }
+    next();
+  });
 
   app.get("/api/auth/accounts", (_req, res) => {
     res.json({ accounts: accountStore.listPublicUsers() });
@@ -109,7 +241,7 @@ async function startServer() {
         lastName: lastName ? String(lastName) : undefined,
         initialData: initialData && typeof initialData === "object" ? initialData : {},
       });
-      setSessionCookie(res, token);
+      setSessionCookie(req, res, token);
       res.status(201).json({ user });
     } catch (err: any) {
       res.status(400).json({ error: err.message || "Registration failed." });
@@ -123,7 +255,7 @@ async function startServer() {
         username: String(username || ""),
         password: String(password || ""),
       });
-      setSessionCookie(res, token);
+      setSessionCookie(req, res, token);
       res.json({ user });
     } catch (err: any) {
       res.status(401).json({ error: err.message || "Invalid credentials." });
@@ -133,7 +265,7 @@ async function startServer() {
   app.post("/api/auth/logout", (req, res) => {
     const token = getCookieValue(req, SESSION_COOKIE);
     accountStore.logout(token);
-    clearSessionCookie(res);
+    clearSessionCookie(req, res);
     res.json({ success: true });
   });
 
@@ -170,6 +302,12 @@ async function startServer() {
   // Proxy endpoint for Ollama API
   app.all("/api/ollama/*", async (req, res) => {
     const { primary, fallback } = getOllamaTargets(req);
+    const primaryCheck = validateProxyTargetUrl(primary);
+    const fallbackCheck = validateProxyTargetUrl(fallback);
+    if (!primaryCheck.ok || !fallbackCheck.ok) {
+      res.status(400).json({ error: primaryCheck.ok ? (fallbackCheck as { error: string }).error : primaryCheck.error });
+      return;
+    }
     const subPath = req.params[0] || "";
 
     const headers: Record<string, string> = {
@@ -254,6 +392,12 @@ async function startServer() {
       return;
     }
 
+    const targetCheck = validateProxyTargetUrl(targetUrl);
+    if (!targetCheck.ok) {
+      res.status(400).json({ error: targetCheck.error });
+      return;
+    }
+
     const method = req.method.toUpperCase();
     const hasBody = ["POST", "PUT", "PATCH"].includes(method);
     const bodyString = hasBody && req.body
@@ -284,8 +428,14 @@ async function startServer() {
     // If an HTTP proxy is configured, tunnel HTTPS targets via CONNECT or forward HTTP targets directly
     if (proxyUrlRaw) {
       try {
-        const target = new URL(targetUrl);
-        const proxy = new URL(proxyUrlRaw.includes("://") ? proxyUrlRaw : `http://${proxyUrlRaw}`);
+        const target = targetCheck.url;
+        const normalizedProxy = proxyUrlRaw.includes("://") ? proxyUrlRaw : `http://${proxyUrlRaw}`;
+        const proxyCheck = validateProxyTargetUrl(normalizedProxy);
+        if (!proxyCheck.ok) {
+          res.status(400).json({ error: `Invalid proxy URL: ${proxyCheck.error}` });
+          return;
+        }
+        const proxy = proxyCheck.url;
         const isTargetHttps = target.protocol === "https:";
         const targetPort = Number(target.port) || (isTargetHttps ? 443 : 80);
         const proxyPort = Number(proxy.port) || (proxy.protocol === "https:" ? 443 : 80);
@@ -458,13 +608,13 @@ async function startServer() {
       return;
     }
 
-    let target: URL;
-    try {
-      target = new URL(rawEndpoint.includes("://") ? rawEndpoint : `http://${rawEndpoint}`);
-    } catch {
-      res.status(400).json({ error: "Invalid ComfyUI endpoint URL" });
+    const normalizedEndpoint = rawEndpoint.includes("://") ? rawEndpoint : `http://${rawEndpoint}`;
+    const targetCheck = validateProxyTargetUrl(normalizedEndpoint, { allowWs: true });
+    if (!targetCheck.ok) {
+      res.status(400).json({ error: targetCheck.error || "Invalid ComfyUI endpoint URL" });
       return;
     }
+    const target = targetCheck.url;
 
     res.setHeader("Content-Type", "text/event-stream");
     res.setHeader("Cache-Control", "no-cache, no-transform");
@@ -554,16 +704,18 @@ async function startServer() {
             cleanup();
             return;
           } else if (opcode === 0x09) {
-            // Ping -> reply with masked Pong
-            const pongMask = crypto.randomBytes(4);
-            const pongHeader = Buffer.from([0x8a, 0x80 | payload.length]);
-            const maskedPong = Buffer.alloc(payload.length);
-            for (let i = 0; i < payload.length; i++) {
-              maskedPong[i] = payload[i] ^ pongMask[i % 4];
+            // Ping -> reply with masked Pong (RFC 6455 control frames max 125 bytes)
+            if (payload.length <= 125) {
+              const pongMask = crypto.randomBytes(4);
+              const pongHeader = Buffer.from([0x8a, 0x80 | payload.length]);
+              const maskedPong = Buffer.alloc(payload.length);
+              for (let i = 0; i < payload.length; i++) {
+                maskedPong[i] = payload[i] ^ pongMask[i % 4];
+              }
+              try {
+                socket.write(Buffer.concat([pongHeader, pongMask, maskedPong]));
+              } catch {}
             }
-            try {
-              socket.write(Buffer.concat([pongHeader, pongMask, maskedPong]));
-            } catch {}
           } else if (opcode === 0x01) {
             // Text frame -> forward ComfyUI JSON event over SSE
             const text = payload.toString("utf8");
@@ -599,12 +751,18 @@ async function startServer() {
     });
 
     wsReq.end();
-    req.on("close", cleanup);
+    res.on("close", cleanup);
   });
 
   // Proxy endpoint for ComfyUI API
   app.all("/api/comfyui/*", async (req, res) => {
     const { primary, fallback } = getComfyTargets(req);
+    const primaryCheck = validateProxyTargetUrl(primary);
+    const fallbackCheck = validateProxyTargetUrl(fallback);
+    if (!primaryCheck.ok || !fallbackCheck.ok) {
+      res.status(400).json({ error: primaryCheck.ok ? (fallbackCheck as { error: string }).error : primaryCheck.error });
+      return;
+    }
     const subPath = req.params[0] || "";
     // Extract query string from original URL
     const qIndex = req.originalUrl.indexOf("?");
@@ -684,8 +842,14 @@ async function startServer() {
     const customOllama = req.headers["x-ollama-endpoint"] as string;
     const customComfy = req.headers["x-comfyui-endpoint"] as string;
 
-    if (customOllama) serviceManager.ollamaUrl = customOllama.replace(/\/$/, "");
-    if (customComfy) serviceManager.comfyUrl = customComfy.replace(/\/$/, "");
+    if (customOllama) {
+      const check = validateProxyTargetUrl(customOllama.replace(/\/$/, ""));
+      if (check.ok) serviceManager.ollamaUrl = customOllama.replace(/\/$/, "");
+    }
+    if (customComfy) {
+      const check = validateProxyTargetUrl(customComfy.replace(/\/$/, ""));
+      if (check.ok) serviceManager.comfyUrl = customComfy.replace(/\/$/, "");
+    }
 
     const ollama = await serviceManager.getOllamaStatus();
     const comfyui = await serviceManager.getComfyStatus();
@@ -727,14 +891,28 @@ async function startServer() {
         return;
       }
 
-      const ext = match[1].includes("jpeg") || match[1].includes("jpg") ? "jpg" : "png";
+      const mimeType = match[1].toLowerCase();
+      const ext = SAFE_IMAGE_MIME_TO_EXT[mimeType];
+      if (!ext) {
+        res.status(400).json({ error: "Unsupported image MIME type" });
+        return;
+      }
+
       const mediaId = `media-${Date.now()}-${Math.random().toString(36).substring(2, 8)}.${ext}`;
-      const filePath = path.join(MEDIA_DIR, mediaId);
+      const filePath = resolveConfinedPath(MEDIA_DIR, mediaId);
+      if (!filePath) {
+        res.status(400).json({ error: "Invalid media path" });
+        return;
+      }
       const buffer = Buffer.from(match[2], "base64");
+      if (buffer.length === 0) {
+        res.status(400).json({ error: "Empty image payload" });
+        return;
+      }
 
       fs.writeFileSync(filePath, buffer);
 
-      // Persist metadata if supplied
+      // Persist metadata atomically if supplied
       if (metadata && typeof metadata === "object") {
         let metaStore: Record<string, any> = {};
         try {
@@ -748,7 +926,7 @@ async function startServer() {
           filename: filename || mediaId,
           createdAt: Date.now(),
         };
-        fs.writeFileSync(METADATA_FILE, JSON.stringify(metaStore, null, 2), "utf-8");
+        writeJsonAtomic(METADATA_FILE, metaStore);
       }
 
       res.json({
@@ -763,18 +941,18 @@ async function startServer() {
   });
 
   app.get("/api/media/:id", (req, res) => {
-    const safeFilename = path.basename(req.params.id);
-    let filePath = path.join(MEDIA_DIR, safeFilename);
+    let filePath = resolveConfinedPath(MEDIA_DIR, req.params.id);
 
-    if (!fs.existsSync(filePath)) {
+    if (!filePath || !fs.existsSync(filePath)) {
       // Fallback check in IMAGES_DIR
-      filePath = path.join(IMAGES_DIR, safeFilename);
+      filePath = resolveConfinedPath(IMAGES_DIR, req.params.id);
     }
 
-    if (fs.existsSync(filePath)) {
+    if (filePath && fs.existsSync(filePath)) {
       const ext = path.extname(filePath).toLowerCase();
-      const mime = ext === ".jpg" || ext === ".jpeg" ? "image/jpeg" : ext === ".webp" ? "image/webp" : "image/png";
+      const mime = EXT_TO_IMAGE_MIME[ext] || "application/octet-stream";
       res.setHeader("Content-Type", mime);
+      res.setHeader("X-Content-Type-Options", "nosniff");
       res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
       fs.createReadStream(filePath).pipe(res);
     } else {
@@ -810,10 +988,24 @@ async function startServer() {
         return;
       }
 
-      const ext = match[1].includes("jpeg") || match[1].includes("jpg") ? "jpg" : "png";
+      const mimeType = match[1].toLowerCase();
+      const ext = SAFE_IMAGE_MIME_TO_EXT[mimeType];
+      if (!ext) {
+        res.status(400).json({ error: "Unsupported image MIME type" });
+        return;
+      }
+
       const imageId = `${Date.now()}-${Math.random().toString(36).substring(2, 8)}.${ext}`;
-      const filePath = path.join(IMAGES_DIR, imageId);
+      const filePath = resolveConfinedPath(IMAGES_DIR, imageId);
+      if (!filePath) {
+        res.status(400).json({ error: "Invalid image path" });
+        return;
+      }
       const buffer = Buffer.from(match[2], "base64");
+      if (buffer.length === 0) {
+        res.status(400).json({ error: "Empty image payload" });
+        return;
+      }
 
       fs.writeFileSync(filePath, buffer);
       res.json({
@@ -827,17 +1019,17 @@ async function startServer() {
   });
 
   app.get("/api/generated-images/:id", (req, res) => {
-    const safeFilename = path.basename(req.params.id);
-    let filePath = path.join(IMAGES_DIR, safeFilename);
+    let filePath = resolveConfinedPath(IMAGES_DIR, req.params.id);
 
-    if (!fs.existsSync(filePath)) {
-      filePath = path.join(MEDIA_DIR, safeFilename);
+    if (!filePath || !fs.existsSync(filePath)) {
+      filePath = resolveConfinedPath(MEDIA_DIR, req.params.id);
     }
 
-    if (fs.existsSync(filePath)) {
+    if (filePath && fs.existsSync(filePath)) {
       const ext = path.extname(filePath).toLowerCase();
-      const mime = ext === ".jpg" || ext === ".jpeg" ? "image/jpeg" : "image/png";
+      const mime = EXT_TO_IMAGE_MIME[ext] || "application/octet-stream";
       res.setHeader("Content-Type", mime);
+      res.setHeader("X-Content-Type-Options", "nosniff");
       res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
       fs.createReadStream(filePath).pipe(res);
     } else {

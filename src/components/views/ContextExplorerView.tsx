@@ -233,9 +233,9 @@ export const ContextExplorerView: React.FC<ContextExplorerViewProps> = ({
   ];
 
   return (
-    <div className="flex-1 flex flex-col h-full bg-[var(--canvas)] text-[var(--text)] overflow-hidden font-sans-ui">
+    <div className="settings-canvas flex-1 flex flex-col h-full bg-[var(--canvas)] text-[var(--text)] overflow-hidden font-sans-ui">
       {/* Header */}
-      <header className="h-14 border-b border-[var(--border-subtle-token)] px-4 sm:px-6 flex items-center justify-between gap-3 shrink-0 bg-[var(--canvas)]">
+      <header className="settings-header context-readable-panel h-14 border-b border-[var(--border-subtle-token)] px-4 sm:px-6 flex items-center justify-between gap-3 shrink-0 bg-[var(--canvas)]">
         <div className="flex items-center gap-3 min-w-0">
           {!isEmbeddedInSettings && (
             <>
@@ -253,7 +253,7 @@ export const ContextExplorerView: React.FC<ContextExplorerViewProps> = ({
           <h1 className="font-serif-display text-[19px] font-medium text-[var(--text)] truncate">
             {language === "fa" ? "حافظه و کانتکست" : "Context & memory"}
           </h1>
-          <span className="hidden sm:inline font-mono text-[12px] text-[var(--text-3)] tabular-nums">
+          <span className="hidden sm:inline font-mono text-[12px] text-[var(--text-2)] tabular-nums">
             ~{totalTokensSaved.toLocaleString()} tok saved
           </span>
         </div>
@@ -278,22 +278,22 @@ export const ContextExplorerView: React.FC<ContextExplorerViewProps> = ({
       </header>
 
       {/* Underline Tab Bar */}
-      <nav className="border-b border-[var(--border-subtle-token)] px-4 sm:px-6 overflow-x-auto shrink-0 bg-[var(--canvas)]">
+      <nav className="settings-canvas context-readable-panel border-b border-[var(--border-subtle-token)] px-4 sm:px-6 overflow-x-auto shrink-0 bg-[var(--canvas)]">
         <div className="flex items-center gap-5 min-w-max">
           {tabs.map((tab) => (
             <button
               key={tab.id}
               type="button"
               onClick={() => setActiveTab(tab.id)}
-              className={`py-3 -mb-px border-b text-[13.5px] flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer ${
+              className={`py-3 -mb-px border-b-2 text-[13.5px] flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer ${
                 activeTab === tab.id
-                  ? "border-[var(--text)] text-[var(--text)] font-medium"
-                  : "border-transparent text-[var(--text-3)] hover:text-[var(--text)]"
+                  ? "border-[var(--accent)] text-[var(--text)] font-medium"
+                  : "border-transparent text-[var(--text-2)] hover:text-[var(--text)]"
               }`}
             >
               <span>{tab.label}</span>
               {tab.count !== undefined && (
-                <span className="font-mono text-[11.5px] text-[var(--text-3)] tabular-nums">
+                <span className="font-mono text-[11.5px] text-[var(--text-2)] tabular-nums">
                   {tab.id === "live" ? `${tab.count}%` : tab.count}
                 </span>
               )}
@@ -303,7 +303,7 @@ export const ContextExplorerView: React.FC<ContextExplorerViewProps> = ({
       </nav>
 
       {/* Body */}
-      <div className="flex-1 flex flex-col overflow-hidden">
+      <div className="flex-1 flex flex-col overflow-hidden context-readable-panel">
         {activeTab === "live" && (
           <LiveContextPanel
             conversation={conversations.find((c) => c.id === activeConversationId) || null}
@@ -358,24 +358,24 @@ export const ContextExplorerView: React.FC<ContextExplorerViewProps> = ({
                 value={selectedImportance}
                 onChange={(e) => setSelectedImportance(e.target.value)}
                 aria-label="Filter by importance"
-                className="rounded-[var(--radius-control)] bg-[var(--surface)] border border-[var(--border)] px-3 py-1.5 text-[13px] text-[var(--text-2)] focus:outline-none cursor-pointer"
+                className="rounded-[var(--radius-control)] bg-[var(--surface)] border border-[var(--border)] px-3 py-1.5 text-[13px] text-[var(--text)] focus:outline-none cursor-pointer"
               >
-                <option value="all">All importance</option>
-                <option value="critical">Critical</option>
-                <option value="high">High</option>
-                <option value="medium">Medium</option>
-                <option value="low">Low</option>
+                <option value="all" className="bg-[var(--surface-raised)] text-[var(--text)]">All importance</option>
+                <option value="critical" className="bg-[var(--surface-raised)] text-[var(--text)]">Critical</option>
+                <option value="high" className="bg-[var(--surface-raised)] text-[var(--text)]">High</option>
+                <option value="medium" className="bg-[var(--surface-raised)] text-[var(--text)]">Medium</option>
+                <option value="low" className="bg-[var(--surface-raised)] text-[var(--text)]">Low</option>
               </select>
 
               <select
                 value={selectedConvFilter}
                 onChange={(e) => setSelectedConvFilter(e.target.value)}
                 aria-label="Filter by conversation"
-                className="rounded-[var(--radius-control)] bg-[var(--surface)] border border-[var(--border)] px-3 py-1.5 text-[13px] text-[var(--text-2)] focus:outline-none cursor-pointer max-w-[180px] truncate"
+                className="rounded-[var(--radius-control)] bg-[var(--surface)] border border-[var(--border)] px-3 py-1.5 text-[13px] text-[var(--text)] focus:outline-none cursor-pointer max-w-[180px] truncate"
               >
-                <option value="all">All chats</option>
+                <option value="all" className="bg-[var(--surface-raised)] text-[var(--text)]">All chats</option>
                 {conversations.map((c) => (
-                  <option key={c.id} value={c.id}>
+                  <option key={c.id} value={c.id} className="bg-[var(--surface-raised)] text-[var(--text)]">
                     {c.title}
                   </option>
                 ))}
@@ -399,7 +399,7 @@ export const ContextExplorerView: React.FC<ContextExplorerViewProps> = ({
                   <p className="font-serif-display text-[20px] font-medium text-[var(--text)]">
                     No memories yet
                   </p>
-                  <p className="text-[13.5px] text-[var(--text-3)] max-w-md mx-auto">
+                  <p className="text-[13.5px] text-[var(--text-2)] max-w-md mx-auto">
                     Memories are created automatically near your context threshold, or when you compress a chat.
                   </p>
                 </div>
@@ -413,7 +413,7 @@ export const ContextExplorerView: React.FC<ContextExplorerViewProps> = ({
                           <button
                             type="button"
                             onClick={() => toggleSelectMemory(mem.id)}
-                            className="text-[var(--text-3)] hover:text-[var(--text)] cursor-pointer shrink-0"
+                            className="text-[var(--text-2)] hover:text-[var(--text)] cursor-pointer shrink-0"
                           >
                             {isSelected ? (
                               <CheckSquare className="w-4 h-4 text-[var(--accent)]" strokeWidth={1.6} />
@@ -424,11 +424,11 @@ export const ContextExplorerView: React.FC<ContextExplorerViewProps> = ({
                           <h3 dir="auto" className="text-[14.5px] font-medium text-[var(--text)] truncate">
                             {mem.title}
                           </h3>
-                          <span className="font-mono text-[11.5px] text-[var(--text-3)]">
+                          <span className="font-mono text-[11.5px] text-[var(--text-2)]">
                             cycle {mem.compressionCycle || 1} · v{mem.version || 1}
                           </span>
                           {mem.importance && (
-                            <span className="text-[11.5px] text-[var(--text-3)] capitalize">
+                            <span className="text-[11.5px] text-[var(--text-2)] capitalize">
                               · {mem.importance}
                             </span>
                           )}
@@ -444,7 +444,7 @@ export const ContextExplorerView: React.FC<ContextExplorerViewProps> = ({
                             className={`p-1.5 rounded-[var(--radius-control)] transition-colors cursor-pointer ${
                               mem.isPinned
                                 ? "text-[var(--accent)]"
-                                : "text-[var(--text-3)] hover:text-[var(--text)] hover:bg-[var(--surface-hover)]"
+                                : "text-[var(--text-2)] hover:text-[var(--text)] hover:bg-[var(--surface-hover)]"
                             }`}
                             title={mem.isPinned ? "Unpin memory" : "Pin memory"}
                           >
@@ -453,7 +453,7 @@ export const ContextExplorerView: React.FC<ContextExplorerViewProps> = ({
                           <button
                             type="button"
                             onClick={() => setEditingMemory(mem)}
-                            className="p-1.5 rounded-[var(--radius-control)] text-[var(--text-3)] hover:text-[var(--text)] hover:bg-[var(--surface-hover)] cursor-pointer transition-colors"
+                            className="p-1.5 rounded-[var(--radius-control)] text-[var(--text-2)] hover:text-[var(--text)] hover:bg-[var(--surface-hover)] cursor-pointer transition-colors"
                             title="Edit memory"
                           >
                             <Edit3 className="w-3.5 h-3.5" strokeWidth={1.6} />
@@ -461,7 +461,7 @@ export const ContextExplorerView: React.FC<ContextExplorerViewProps> = ({
                           <button
                             type="button"
                             onClick={() => MemoryService.deleteMemory(mem.id)}
-                            className="p-1.5 rounded-[var(--radius-control)] text-[var(--text-3)] hover:text-[var(--danger)] hover:bg-[var(--danger-soft)] cursor-pointer transition-colors"
+                            className="p-1.5 rounded-[var(--radius-control)] text-[var(--text-2)] hover:text-[var(--danger)] hover:bg-[var(--danger-soft)] cursor-pointer transition-colors"
                             title="Delete memory"
                           >
                             <Trash2 className="w-3.5 h-3.5" strokeWidth={1.6} />
@@ -469,12 +469,12 @@ export const ContextExplorerView: React.FC<ContextExplorerViewProps> = ({
                         </div>
                       </div>
 
-                      <p dir="auto" className="text-[13.5px] text-[var(--text-2)] leading-relaxed ps-6">
+                      <p dir="auto" className="text-[13.5px] text-[var(--text)] leading-relaxed ps-6">
                         {mem.summary}
                       </p>
 
                       {mem.keyFacts && mem.keyFacts.length > 0 && (
-                        <ul className="ps-6 space-y-0.5 text-[12.5px] text-[var(--text-3)]">
+                        <ul className="ps-6 space-y-0.5 text-[12.5px] text-[var(--text-2)]">
                           {mem.keyFacts.map((fact, idx) => (
                             <li key={idx} dir="auto">
                               • {fact}
@@ -483,7 +483,7 @@ export const ContextExplorerView: React.FC<ContextExplorerViewProps> = ({
                         </ul>
                       )}
 
-                      <div className="ps-6 flex flex-wrap items-center justify-between gap-2 text-[12px] text-[var(--text-3)]">
+                      <div className="ps-6 flex flex-wrap items-center justify-between gap-2 text-[12px] text-[var(--text-2)]">
                         <span>{(mem.topics || []).slice(0, 5).map((t) => `#${t}`).join(" ")}</span>
                         <span className="font-mono tabular-nums text-[var(--success-token)]">
                           → {mem.compressedTokenEstimate} tok ({Math.round(mem.compressionRatio * 100)}% saved)
@@ -504,7 +504,7 @@ export const ContextExplorerView: React.FC<ContextExplorerViewProps> = ({
                 <h2 className="text-[15px] font-medium text-[var(--text)]">
                   5-cycle recall stress test
                 </h2>
-                <p className="text-[13px] text-[var(--text-3)]">
+                <p className="text-[13px] text-[var(--text-2)]">
                   Verifies that early facts and decisions remain recoverable after repeated compression cycles.
                 </p>
               </div>
@@ -523,22 +523,22 @@ export const ContextExplorerView: React.FC<ContextExplorerViewProps> = ({
               <div className="space-y-5">
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 py-4 border-y border-[var(--border-subtle-token)] font-mono tabular-nums">
                   <div>
-                    <div className="text-[11.5px] font-sans-ui text-[var(--text-3)]">Status</div>
+                    <div className="text-[11.5px] font-sans-ui text-[var(--text-2)]">Status</div>
                     <div className={`text-[14px] font-medium mt-0.5 ${activeStressResult.allPassed ? "text-[var(--success-token)]" : "text-[var(--warning-token)]"}`}>
                       {activeStressResult.allPassed ? "All passed" : "Partial pass"}
                     </div>
                   </div>
                   <div>
-                    <div className="text-[11.5px] font-sans-ui text-[var(--text-3)]">Tokens saved</div>
-                    <div className="text-[14px] font-medium mt-0.5">~{activeStressResult.totalTokensSaved.toLocaleString()}</div>
+                    <div className="text-[11.5px] font-sans-ui text-[var(--text-2)]">Tokens saved</div>
+                    <div className="text-[14px] font-medium mt-0.5 text-[var(--text)]">~{activeStressResult.totalTokensSaved.toLocaleString()}</div>
                   </div>
                   <div>
-                    <div className="text-[11.5px] font-sans-ui text-[var(--text-3)]">Reduction</div>
-                    <div className="text-[14px] font-medium mt-0.5">{(activeStressResult.compressionRatio * 100).toFixed(0)}%</div>
+                    <div className="text-[11.5px] font-sans-ui text-[var(--text-2)]">Reduction</div>
+                    <div className="text-[14px] font-medium mt-0.5 text-[var(--text)]">{(activeStressResult.compressionRatio * 100).toFixed(0)}%</div>
                   </div>
                   <div>
-                    <div className="text-[11.5px] font-sans-ui text-[var(--text-3)]">Cycles</div>
-                    <div className="text-[14px] font-medium mt-0.5">{activeStressResult.totalCycles}</div>
+                    <div className="text-[11.5px] font-sans-ui text-[var(--text-2)]">Cycles</div>
+                    <div className="text-[14px] font-medium mt-0.5 text-[var(--text)]">{activeStressResult.totalCycles}</div>
                   </div>
                 </div>
 
@@ -554,9 +554,9 @@ export const ContextExplorerView: React.FC<ContextExplorerViewProps> = ({
                           )}
                           <span className="font-medium text-[var(--text)]">{probe.category}</span>
                         </div>
-                        <p className="text-[12.5px] text-[var(--text-3)] ps-6">&ldquo;{probe.question}&rdquo;</p>
+                        <p className="text-[12.5px] text-[var(--text-2)] ps-6">&ldquo;{probe.question}&rdquo;</p>
                       </div>
-                      <span className="font-mono text-[12px] tabular-nums text-[var(--text-3)] shrink-0 ps-6 sm:ps-0">
+                      <span className="font-mono text-[12px] tabular-nums text-[var(--text-2)] shrink-0 ps-6 sm:ps-0">
                         {probe.passed ? "Passed" : "Failed"} · {(probe.relevanceScore * 100).toFixed(0)}%
                       </span>
                     </div>
@@ -564,7 +564,7 @@ export const ContextExplorerView: React.FC<ContextExplorerViewProps> = ({
                 </div>
               </div>
             ) : (
-              <p className="py-12 text-center text-[13.5px] text-[var(--text-3)] border-t border-[var(--border-subtle-token)]">
+              <p className="py-12 text-center text-[13.5px] text-[var(--text-2)] border-t border-[var(--border-subtle-token)]">
                 No stress test results yet.
               </p>
             )}
@@ -574,7 +574,7 @@ export const ContextExplorerView: React.FC<ContextExplorerViewProps> = ({
         {activeTab === "history" && (
           <div className="flex-1 flex flex-col overflow-hidden p-5 sm:p-6 gap-4">
             <div className="flex items-center justify-between shrink-0">
-              <p className="text-[13px] text-[var(--text-3)]">
+              <p className="text-[13px] text-[var(--text-2)]">
                 Recent automatic and manual context compressions.
               </p>
               {events.length > 0 && (
@@ -584,7 +584,7 @@ export const ContextExplorerView: React.FC<ContextExplorerViewProps> = ({
                     MemoryService.clearEvents();
                     setEvents([]);
                   }}
-                  className="text-[12.5px] text-[var(--text-3)] hover:text-[var(--text)] cursor-pointer"
+                  className="text-[12.5px] text-[var(--text-2)] hover:text-[var(--text)] cursor-pointer"
                 >
                   Clear log
                 </button>
@@ -593,7 +593,7 @@ export const ContextExplorerView: React.FC<ContextExplorerViewProps> = ({
 
             <div className="flex-1 overflow-y-auto custom-scrollbar divide-y divide-[var(--border-subtle-token)] border-t border-[var(--border-subtle-token)]">
               {events.length === 0 ? (
-                <p className="py-12 text-center text-[13.5px] text-[var(--text-3)]">
+                <p className="py-12 text-center text-[13.5px] text-[var(--text-2)]">
                   No compression events logged yet.
                 </p>
               ) : (
@@ -604,11 +604,11 @@ export const ContextExplorerView: React.FC<ContextExplorerViewProps> = ({
                         <span className="font-medium text-[var(--text)] truncate">
                           {ev.conversationTitle || ev.conversationId}
                         </span>
-                        <span className="text-[12px] text-[var(--text-3)]">
+                        <span className="text-[12px] text-[var(--text-2)]">
                           {ev.triggerReason === "threshold_exceeded" ? "Auto" : "Manual"}
                         </span>
                       </div>
-                      <div className="font-mono text-[11.5px] text-[var(--text-3)]">
+                      <div className="font-mono text-[11.5px] text-[var(--text-2)]">
                         Cycle {ev.compressionCycle || 1} · {ev.modelName} · {ev.durationMs}ms
                       </div>
                     </div>
@@ -625,7 +625,7 @@ export const ContextExplorerView: React.FC<ContextExplorerViewProps> = ({
         {activeTab === "audit" && (
           <div className="flex-1 flex flex-col overflow-hidden p-5 sm:p-6 gap-4">
             <div className="flex items-center justify-between shrink-0">
-              <p className="text-[13px] text-[var(--text-3)]">
+              <p className="text-[13px] text-[var(--text-2)]">
                 Immutable lifecycle log of memory updates and merges.
               </p>
               {auditLogs.length > 0 && (
@@ -635,7 +635,7 @@ export const ContextExplorerView: React.FC<ContextExplorerViewProps> = ({
                     MemoryService.clearAuditLogs();
                     setAuditLogs([]);
                   }}
-                  className="text-[12.5px] text-[var(--text-3)] hover:text-[var(--text)] cursor-pointer"
+                  className="text-[12.5px] text-[var(--text-2)] hover:text-[var(--text)] cursor-pointer"
                 >
                   Clear log
                 </button>
@@ -644,7 +644,7 @@ export const ContextExplorerView: React.FC<ContextExplorerViewProps> = ({
 
             <div className="flex-1 overflow-y-auto custom-scrollbar divide-y divide-[var(--border-subtle-token)] border-t border-[var(--border-subtle-token)] text-[12.5px]">
               {auditLogs.length === 0 ? (
-                <p className="py-12 text-center text-[13.5px] text-[var(--text-3)]">
+                <p className="py-12 text-center text-[13.5px] text-[var(--text-2)]">
                   No audit entries yet.
                 </p>
               ) : (
@@ -652,13 +652,13 @@ export const ContextExplorerView: React.FC<ContextExplorerViewProps> = ({
                   <div key={log.id} className="py-2.5 flex items-start justify-between gap-3">
                     <div className="min-w-0 space-y-0.5">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono text-[11.5px] text-[var(--text-3)] uppercase">
+                        <span className="font-mono text-[11.5px] text-[var(--text-2)] uppercase">
                           {log.action}
                         </span>
                         <span dir="auto" className="text-[var(--text)]">{log.details}</span>
                       </div>
                     </div>
-                    <span className="font-mono text-[11.5px] text-[var(--text-3)] shrink-0 tabular-nums">
+                    <span className="font-mono text-[11.5px] text-[var(--text-2)] shrink-0 tabular-nums">
                       {new Date(log.timestamp).toLocaleTimeString()}
                     </span>
                   </div>
@@ -681,7 +681,7 @@ export const ContextExplorerView: React.FC<ContextExplorerViewProps> = ({
 
             {testResults && (
               <div className="flex-1 overflow-y-auto custom-scrollbar space-y-4 max-w-2xl">
-                <p className="font-mono text-[12px] text-[var(--text-3)]">
+                <p className="font-mono text-[12px] text-[var(--text-2)]">
                   Retrieved {testResults.memories.length} matches ({testResults.totalMemoryTokens} tokens)
                 </p>
                 <div className="divide-y divide-[var(--border-subtle-token)] border-t border-[var(--border-subtle-token)]">
@@ -689,11 +689,11 @@ export const ContextExplorerView: React.FC<ContextExplorerViewProps> = ({
                     <div key={mem.id} className="py-3 space-y-1">
                       <div className="flex items-center justify-between gap-2 text-[13.5px]">
                         <span dir="auto" className="font-medium text-[var(--text)]">{mem.title}</span>
-                        <span className="font-mono text-[12px] text-[var(--text-3)] tabular-nums">
+                        <span className="font-mono text-[12px] text-[var(--text-2)] tabular-nums">
                           {((testResults.retrievalScores[mem.id] || 0) * 100).toFixed(1)}%
                         </span>
                       </div>
-                      <p dir="auto" className="text-[13px] text-[var(--text-2)]">{mem.summary}</p>
+                      <p dir="auto" className="text-[13px] text-[var(--text)]">{mem.summary}</p>
                     </div>
                   ))}
                 </div>
@@ -714,7 +714,7 @@ export const ContextExplorerView: React.FC<ContextExplorerViewProps> = ({
               <div className="flex items-center justify-between gap-6 py-4">
                 <div className="space-y-0.5">
                   <div className="text-[14px] font-medium text-[var(--text)]">Enable compression</div>
-                  <p className="text-[13px] text-[var(--text-3)]">
+                  <p className="text-[13px] text-[var(--text-2)]">
                     Monitor context usage and extract structured memories automatically.
                   </p>
                 </div>
@@ -870,10 +870,10 @@ export const ContextExplorerView: React.FC<ContextExplorerViewProps> = ({
                     }
                     className="w-full rounded-[var(--radius-control)] bg-[var(--surface)] border border-[var(--border)] px-3 py-2 text-[13.5px] text-[var(--text)] focus:outline-none"
                   >
-                    <option value="critical">Critical</option>
-                    <option value="high">High</option>
-                    <option value="medium">Medium</option>
-                    <option value="low">Low</option>
+                    <option value="critical" className="bg-[var(--surface-raised)] text-[var(--text)]">Critical</option>
+                    <option value="high" className="bg-[var(--surface-raised)] text-[var(--text)]">High</option>
+                    <option value="medium" className="bg-[var(--surface-raised)] text-[var(--text)]">Medium</option>
+                    <option value="low" className="bg-[var(--surface-raised)] text-[var(--text)]">Low</option>
                   </select>
                 </label>
 
@@ -889,9 +889,9 @@ export const ContextExplorerView: React.FC<ContextExplorerViewProps> = ({
                     }
                     className="w-full rounded-[var(--radius-control)] bg-[var(--surface)] border border-[var(--border)] px-3 py-2 text-[13.5px] text-[var(--text)] focus:outline-none"
                   >
-                    <option value="">No folder</option>
+                    <option value="" className="bg-[var(--surface-raised)] text-[var(--text)]">No folder</option>
                     {folders.map((f) => (
-                      <option key={f.id} value={f.id}>
+                      <option key={f.id} value={f.id} className="bg-[var(--surface-raised)] text-[var(--text)]">
                         {f.name}
                       </option>
                     ))}

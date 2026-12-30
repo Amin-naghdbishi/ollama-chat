@@ -112,7 +112,12 @@ async function runTests() {
     },
   });
 
-  assert(trackingResult.imageUrl.includes("Direct_00001_.png"), "Retrieved generated image output");
+  assert(
+    trackingResult.filename === "Direct_00001_.png" &&
+      (trackingResult.imageUrl.startsWith("/api/generated-images/") ||
+        trackingResult.imageUrl.includes("Direct_00001_.png")),
+    "Retrieved generated image output"
+  );
   console.log("✓ [PASS] Lightweight progress tracking verified");
 
   // =========================================================================

@@ -9,19 +9,24 @@ export interface BackgroundSettings {
   dimPercent: number; // 0..100
 }
 
+export const DEFAULT_BACKGROUND_IMAGE_URL =
+  "/assets/aistudio/photo-1486520299386-6d106b22014b_ecec2bba.jpg";
+
 const DB_NAME = "ollama_chat_bg_db";
 const DB_VERSION = 1;
 const STORE_NAME = "backgrounds";
 const IMAGE_KEY = "active_bg_image";
 const SETTINGS_KEY = "ollama_chat_bg_settings";
+const DEFAULT_BG_REMOVED_KEY = "ollama_chat_bg_default_removed";
 
 export const DEFAULT_BACKGROUND_SETTINGS: BackgroundSettings = {
-  hasImage: false,
-  blurPercent: 18,
-  dimPercent: 28,
+  hasImage: true,
+  blurPercent: 0,
+  dimPercent: 18,
 };
 
 let memoryImage: string | null = null;
+let memoryRemovedDefault = false;
 let memorySettings: BackgroundSettings = { ...DEFAULT_BACKGROUND_SETTINGS };
 
 function openDb(): Promise<IDBDatabase | null> {
@@ -51,7 +56,10 @@ export const BackgroundStore = {
         if (raw) {
           const parsed = JSON.parse(raw);
           return {
-            hasImage: Boolean(parsed.hasImage),
+            hasImage:
+              typeof parsed.hasImage === "boolean"
+                ? parsed.hasImage
+                : DEFAULT_BACKGROUND_SETTINGS.hasImage,
             blurPercent:
               typeof parsed.blurPercent === "number"
                 ? Math.max(0, Math.min(100, parsed.blurPercent))
@@ -67,6 +75,32 @@ export const BackgroundStore = {
       }
     }
     return { ...memorySettings };
+  },
+
+  /**
+   * Synchronous initial image lookup used on frame 1 so the default mountain wallpaper
+   * renders immediately with zero flash/flicker while IndexedDB resolves custom uploads.
+   */
+  getInitialImageSync(): string | null {
+    this.getSettings();
+    if (memoryImage) return memoryImage;
+    if (typeof localStorage !== "undefined") {
+      try {
+        const fallback = localStorage.getItem("ollama_chat_bg_fallback");
+        if (fallback) {
+          memoryImage = fallback;
+          return fallback;
+        }
+        if (localStorage.getItem(DEFAULT_BG_REMOVED_KEY) === "1") {
+          return null;
+        }
+      } catch {
+        // ignore
+      }
+    } else if (memoryRemovedDefault) {
+      return null;
+    }
+    return DEFAULT_BACKGROUND_IMAGE_URL;
   },
 
   saveSettings(settings: BackgroundSettings): void {
@@ -87,6 +121,14 @@ export const BackgroundStore = {
 
   async saveImage(dataUrl: string): Promise<void> {
     memoryImage = dataUrl;
+    memoryRemovedDefault = false;
+    if (typeof localStorage !== "undefined") {
+      try {
+        localStorage.removeItem(DEFAULT_BG_REMOVED_KEY);
+      } catch {
+        // ignore
+      }
+    }
     const db = await openDb();
     if (db) {
       await new Promise<void>((resolve) => {
@@ -111,6 +153,8 @@ export const BackgroundStore = {
   },
 
   async loadImage(): Promise<string | null> {
+    this.getSettings();
+
     if (memoryImage) return memoryImage;
     const db = await openDb();
     if (db) {
@@ -136,12 +180,19 @@ export const BackgroundStore = {
         memoryImage = fallback;
         return fallback;
       }
+      if (localStorage.getItem(DEFAULT_BG_REMOVED_KEY) === "1") {
+        return null;
+      }
+    } else if (memoryRemovedDefault) {
+      return null;
     }
-    return null;
+
+    return DEFAULT_BACKGROUND_IMAGE_URL;
   },
 
   async removeImage(): Promise<void> {
     memoryImage = null;
+    memoryRemovedDefault = true;
     const db = await openDb();
     if (db) {
       await new Promise<void>((resolve) => {
@@ -158,6 +209,7 @@ export const BackgroundStore = {
     if (typeof localStorage !== "undefined") {
       try {
         localStorage.removeItem("ollama_chat_bg_fallback");
+        localStorage.setItem(DEFAULT_BG_REMOVED_KEY, "1");
       } catch {
         // ignore
       }
