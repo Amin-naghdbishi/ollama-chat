@@ -59,7 +59,7 @@ import { Header } from "./components/Header";
 import { ModelSpecsPanel } from "./components/ModelSpecsPanel";
 import { ChatArea } from "./components/ChatArea";
 import { ChatComposer } from "./components/ChatComposer";
-import { ImageStudioDrawer } from "./components/ImageStudioDrawer";
+import { ImageStudioDrawer, StudioMode } from "./components/ImageStudioDrawer";
 import { EmptyState } from "./components/EmptyState";
 import { QuickCommandPalette } from "./components/QuickCommandPalette";
 import { DebugInspectorModal, DebugInfoState } from "./components/DebugInspectorModal";
@@ -319,7 +319,10 @@ export default function App() {
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
   const [isDebugOpen, setIsDebugOpen] = useState(false);
   const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
-  const [isImageStudioOpen, setIsImageStudioOpen] = useState(false);
+  const [studioMode, setStudioMode] = useState<StudioMode>("closed");
+  const cycleStudioMode = useCallback(() => {
+    setStudioMode((prev) => (prev === "closed" ? "half" : prev === "half" ? "full" : "closed"));
+  }, []);
   const [currentUser, setCurrentUser] = useState<AccountUser | null>(null);
   const [isSyncingAccount, setIsSyncingAccount] = useState(false);
   const [lastAccountSyncAt, setLastAccountSyncAt] = useState<number | null>(null);
@@ -3378,8 +3381,8 @@ export default function App() {
               onToggleModelSpecs={() => setIsModelSpecsOpen((prev) => !prev)}
               onOpenSettings={() => navigateToView({ type: "settings" })}
               onOpenMobileSidebar={handleOpenMobileSidebar}
-              isImageStudioOpen={isImageStudioOpen}
-              onToggleImageStudio={() => setIsImageStudioOpen((prev) => !prev)}
+              studioMode={studioMode}
+              onToggleImageStudio={cycleStudioMode}
               language={settings.language}
               liveMetrics={liveMetrics}
               tokensPerSec={lastAssistantTokPerSec}
@@ -3433,7 +3436,7 @@ export default function App() {
                   onNewConversation={handleNewConversation}
                   onClearConversation={handleClearActiveConversation}
                   onCompactContext={handleCompactNow}
-                  onOpenImageStudio={() => setIsImageStudioOpen(true)}
+                  onOpenImageStudio={() => setStudioMode((prev) => (prev === "closed" ? "half" : prev === "half" ? "full" : "closed"))}
                   defaultImageWidth={activeImageProfile.width}
                   defaultImageHeight={activeImageProfile.height}
                   onStopGeneration={handleStopGeneration}
@@ -3494,7 +3497,7 @@ export default function App() {
                       onNewConversation={handleNewConversation}
                       onClearConversation={handleClearActiveConversation}
                       onCompactContext={handleCompactNow}
-                      onOpenImageStudio={() => setIsImageStudioOpen(true)}
+                      onOpenImageStudio={() => setStudioMode((prev) => (prev === "closed" ? "half" : prev === "half" ? "full" : "closed"))}
                       defaultImageWidth={activeImageProfile.width}
                       defaultImageHeight={activeImageProfile.height}
                       onStopGeneration={handleStopGeneration}
@@ -3657,10 +3660,11 @@ export default function App() {
         )}
       </div>
 
-      {/* Right-Side Image Studio Drawer (/studio) */}
+      {/* Right-Side Image Studio Drawer (closed -> half -> full -> closed) */}
       <ImageStudioDrawer
-        isOpen={isImageStudioOpen}
-        onClose={() => setIsImageStudioOpen(false)}
+        mode={studioMode}
+        onSetMode={setStudioMode}
+        onClose={() => setStudioMode("closed")}
         settings={settings}
         imageModels={imageModels}
         selectedImageModel={selectedImageModel}

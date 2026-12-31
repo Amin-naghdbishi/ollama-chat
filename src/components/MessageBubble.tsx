@@ -22,6 +22,7 @@ import { AIStatusIndicator } from "./AIStatusIndicator";
 import { DropletsIndicator, formatElapsedSeconds } from "./DropletsIndicator";
 import { ImageViewerModal, downloadImageReliable } from "./ImageViewerModal";
 import { SnakeMiniGame } from "./SnakeMiniGame";
+import { LiquidMorphCanvas } from "./LiquidMorphCanvas";
 import { Language, getTranslation, isRtlText } from "../lib/i18n";
 import { copyTextReliable } from "../lib/clipboard";
 
@@ -548,52 +549,25 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
                   ) : (
                     <div
                       className="relative w-full h-full overflow-hidden flex flex-col items-center justify-center select-none"
-                      style={{ backgroundColor: "var(--surface-raised)" }}
+                      style={{ backgroundColor: "#24262b" }}
                     >
-                      {/* Theme-adaptive flowing aurora mesh */}
-                      <div
-                        aria-hidden="true"
-                        className="absolute -top-1/3 -left-1/3 w-4/5 h-4/5 rounded-full blur-3xl opacity-45 animate-flow-1"
-                        style={{
-                          background: "radial-gradient(circle, var(--accent) 0%, transparent 72%)",
-                        }}
-                      />
-                      <div
-                        aria-hidden="true"
-                        className="absolute -bottom-1/3 -right-1/4 w-4/5 h-4/5 rounded-full blur-3xl opacity-35 animate-flow-2"
-                        style={{
-                          background:
-                            "radial-gradient(circle, color-mix(in srgb, var(--accent) 55%, var(--text-2)) 0%, transparent 72%)",
-                        }}
-                      />
-                      <div
-                        aria-hidden="true"
-                        className="absolute top-1/4 left-1/4 w-3/4 h-3/4 rounded-full blur-2xl opacity-30 animate-flow-3"
-                        style={{
-                          background:
-                            "radial-gradient(circle, color-mix(in srgb, var(--accent-hover-token) 65%, var(--surface-active)) 0%, transparent 72%)",
-                        }}
-                      />
-
-                      {/* Subtle theme-adaptive shimmer sweep */}
-                      <div
-                        aria-hidden="true"
-                        className="absolute inset-0 animate-img-shimmer pointer-events-none"
-                        style={{
-                          background:
-                            "linear-gradient(105deg, transparent 20%, color-mix(in srgb, var(--text) 10%, transparent) 50%, transparent 80%)",
-                        }}
+                      {/* Optimized WebGL2 Liquid Morph animation starting from dark gray */}
+                      <LiquidMorphCanvas
+                        startColor="#24262b"
+                        aspectRatio={aspect}
+                        glass={0.9}
+                        className="absolute inset-0 w-full h-full"
                       />
 
                       {hasDefensibleProgress && (
-                        <div className="relative z-10 flex flex-col items-center gap-0.5 tabular-nums">
-                          <span className="text-[24px] font-semibold font-mono text-[var(--text)] leading-none">
+                        <div className="relative z-10 px-4 py-2 rounded-full bg-black/45 border border-white/15 backdrop-blur-md flex flex-col items-center gap-0.5 tabular-nums shadow-lg">
+                          <span className="text-[20px] font-semibold font-mono text-white leading-none">
                             {message.imageGeneration.progress}%
                           </span>
                           {typeof message.imageGeneration.step === "number" &&
                             typeof message.imageGeneration.totalSteps === "number" &&
                             message.imageGeneration.totalSteps > 0 && (
-                              <span className="text-[11px] font-mono text-[var(--text-2)]">
+                              <span className="text-[11px] font-mono text-white/75">
                                 {message.imageGeneration.step} / {message.imageGeneration.totalSteps}
                               </span>
                             )}

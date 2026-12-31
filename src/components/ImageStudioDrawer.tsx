@@ -3,8 +3,7 @@ import {
   X,
   Sparkles,
   Loader2,
-  ChevronDown,
-  ChevronUp,
+  SlidersHorizontal,
   Upload,
   Eraser,
   Paintbrush,
@@ -12,14 +11,18 @@ import {
   Trash2,
   Download,
   Maximize2,
-  ArrowUpRight,
+  Minimize2,
   Square,
   AlertCircle,
+  ChevronDown,
+  ArrowUpRight,
 } from "lucide-react";
 import { AppSettings, ChatMessage } from "../types";
 import { Storage } from "../lib/storage";
 import { ComfyApi } from "../services/comfyApi";
 import { synthesizeImagePrompt } from "../services/imagePromptService";
+import { LiquidMorphCanvas } from "./LiquidMorphCanvas";
+import { ImageViewerModal, downloadImageReliable } from "./ImageViewerModal";
 import {
   AVAILABLE_UPSCALERS,
   WorkflowFamily,
@@ -28,8 +31,11 @@ import {
   getWorkflowFamilyForCheckpoint,
 } from "../services/workflowRegistry";
 
+export type StudioMode = "closed" | "half" | "full";
+
 interface ImageStudioDrawerProps {
-  isOpen: boolean;
+  mode: StudioMode;
+  onSetMode: (mode: StudioMode) => void;
   onClose: () => void;
   settings: AppSettings;
   imageModels: string[];
@@ -37,14 +43,14 @@ interface ImageStudioDrawerProps {
   chatModel: string | null;
   conversationHistory: ChatMessage[];
   lastGeneratedImageUrl?: string | null;
-  onOpenImageViewer?: (imageUrl: string) => void;
 }
 
 const SAMPLERS = ["euler_ancestral", "dpmpp_2m_sde", "dpmpp_2m", "euler", "deis"];
 const SCHEDULERS = ["normal", "karras", "sgm_uniform", "simple"];
 
 export const ImageStudioDrawer: React.FC<ImageStudioDrawerProps> = ({
-  isOpen,
+  mode,
+  onSetMode,
   onClose,
   settings,
   imageModels,
@@ -52,14 +58,14 @@ export const ImageStudioDrawer: React.FC<ImageStudioDrawerProps> = ({
   chatModel,
   conversationHistory,
   lastGeneratedImageUrl,
-  onOpenImageViewer,
 }) => {
+  const isOpen = mode !== "closed";
+  const isFull = mode === "full";
   const isFa = settings.language === "fa";
 
-  const initialFamily: WorkflowFamily =
-    getWorkflowFamilyForCheckpoint(selectedImageModel) || "pony";
-
-  const [family, setFamily] = useState<WorkflowFamily>(initialFamily);
+  const [family, setFamily] = useState<WorkflowFamily>(
+    () => getWorkflowFamilyForCheckpoint(selectedImageModel) || "pony"
+  );
   const workflows = useMemo(() => getWorkflowsForFamily(family), [family]);
   const [workflowId, setWorkflowId] = useState<string>(() => workflows[0].id);
 
@@ -77,7 +83,7 @@ export const ImageStudioDrawer: React.FC<ImageStudioDrawerProps> = ({
   const [positivePrompt, setPositivePrompt] = useState("");
   const [negativePrompt, setNegativePrompt] = useState(activeWorkflow.defaults.negativePrompt);
 
-  // Advanced parameters (initialized from active workflow defaults)
+  // Advanced settings popover
   const [isAdvancedOpen, setIsAdvancedOpen] = useState(false);
   const [width, setWidth] = useState(activeWorkflow.defaults.width);
   const [height, setHeight] = useState(activeWorkflow.defaults.height);
@@ -85,15 +91,16 @@ export const ImageStudioDrawer: React.FC<ImageStudioDrawerProps> = ({
   const [cfg, setCfg] = useState(activeWorkflow.defaults.cfg);
   const [sampler, setSampler] = useState(activeWorkflow.defaults.sampler);
   const [scheduler, setScheduler] = useState(activeWorkflow.defaults.scheduler);
-  const [seed, setSeed] = useState(0); // 0 = random
+  const [seed, setSeed] = useState(0);
   const [denoise, setDenoise] = useState(activeWorkflow.defaults.denoise);
   const [upscaleBy, setUpscaleBy] = useState(activeWorkflow.defaults.upscaleBy);
   const [upscaleModel, setUpscaleModel] = useState(activeWorkflow.defaults.upscaleModel);
 
-  // Uploaded source image & mask state (for upscale / inpaint)
+  // Source image & stage view state (fixes B1: source canvas is never hidden behind old result)
   const [sourceImageDataUrl, setSourceImageDataUrl] = useState<string | null>(null);
-  const [sourceDims, setSourceDims] = useState<{ w: number; h: number } | null>(null);
+  const [stageView, setStageView] = useState<"source" | "result">("result");
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const sourceImgRef = useRef<HTMLImageElement>(null);
 
   // Mask brush canvas state
   const maskCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -104,17 +111,124 @@ export const ImageStudioDrawer: React.FC<ImageStudioDrawerProps> = ({
   const [isEraser, setIsEraser] = useState(false);
   const [hasMaskStrokes, setHasMaskStrokes] = useState(false);
 
-  // Runtime state
+  // Runtime & Liquid Morph state
   const [isEnhancing, setIsEnhancing] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
+  const [isMorphRevealing, setIsMorphRevealing] = useState(false);
+  const [morphRevealUrl, setMorphRevealUrl] = useState<string | null>(null);
   const [progressPercent, setProgressPercent] = useState(0);
   const [progressText, setProgressText] = useState("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [resultImageUrl, setResultImageUrl] = useState<string | null>(null);
-  const [isLightboxOpen, setIsLightboxOpen] = useState(false);
+  const [isViewerOpen, setIsViewerOpen] = useState(false);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const activeSocketRef = useRef<{ close: () => void; setPromptId: (id: string) => void } | null>(null);
 
-  // Sync workflow when family changes
+  // Keep refs fresh for Escape & popstate handlers (fixes B7)
+  const onCloseRef = useRef(onClose);
+  const isViewerOpenRef = useRef(isViewerOpen);
+  const isAdvancedOpenRef = useRef(isAdvancedOpen);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+  useEffect(() => {
+    isViewerOpenRef.current = isViewerOpen;
+  }, [isViewerOpen]);
+  useEffect(() => {
+    isAdvancedOpenRef.current = isAdvancedOpen;
+  }, [isAdvancedOpen]);
+
+  // Mobile Back button & Escape handling (runs once per open transition)
+  useEffect(() => {
+    if (!isOpen) return;
+    let closedByPop = false;
+    let pushed = false;
+    try {
+      window.history.pushState({ ...(window.history.state || {}), studioOpen: true }, "");
+      pushed = true;
+    } catch {}
+
+    const onPopState = () => {
+      if (isViewerOpenRef.current) return;
+      closedByPop = true;
+      onCloseRef.current();
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (isViewerOpenRef.current) return;
+        if (isAdvancedOpenRef.current) {
+          setIsAdvancedOpen(false);
+          return;
+        }
+        onCloseRef.current();
+      }
+    };
+
+    window.addEventListener("popstate", onPopState);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("popstate", onPopState);
+      window.removeEventListener("keydown", onKeyDown);
+      if (pushed && !closedByPop && window.history.state?.studioOpen) {
+        try {
+          window.history.back();
+        } catch {}
+      }
+    };
+  }, [isOpen]);
+
+  // Clean up live socket on unmount
+  useEffect(() => {
+    return () => {
+      activeSocketRef.current?.close();
+      abortControllerRef.current?.abort();
+    };
+  }, []);
+
+  // Load workflow defaults ONLY when activeWorkflow.id changes (fixes B5!)
+  useEffect(() => {
+    const wf = activeWorkflow;
+    const savedProfile = activeCheckpoint ? Storage.getImageModelProfile(activeCheckpoint) : null;
+    setWidth(wf.defaults.width);
+    setHeight(wf.defaults.height);
+    setSteps(wf.defaults.steps);
+    setCfg(wf.defaults.cfg);
+    setSampler(wf.defaults.sampler);
+    setScheduler(wf.defaults.scheduler);
+    setDenoise(wf.defaults.denoise);
+    setUpscaleBy(wf.defaults.upscaleBy);
+    setUpscaleModel(wf.defaults.upscaleModel);
+    setNegativePrompt(
+      wf.defaults.negativePrompt ||
+        (wf.mode === "txt2img" ? savedProfile?.negativePrompt || "" : "")
+    );
+    if (wf.mode === "inpaint" || wf.mode === "upscale") {
+      setStageView("source");
+    } else if (resultImageUrl) {
+      setStageView("result");
+    }
+    setErrorMsg(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeWorkflow.id]);
+
+  // Sync mask canvas resolution to loaded image dimensions (fixes B4!)
+  const syncCanvasDimensions = useCallback(() => {
+    const img = sourceImgRef.current;
+    const canvas = maskCanvasRef.current;
+    if (!img || !canvas) return;
+    const natW = img.naturalWidth || 1024;
+    const natH = img.naturalHeight || 1024;
+    if (canvas.width !== natW || canvas.height !== natH) {
+      canvas.width = natW;
+      canvas.height = natH;
+      const ctx = canvas.getContext("2d");
+      ctx?.clearRect(0, 0, natW, natH);
+      maskHistoryRef.current = [];
+      setHasMaskStrokes(false);
+    }
+  }, []);
+
   const handleSelectFamily = (nextFamily: WorkflowFamily) => {
     setFamily(nextFamily);
     const list = getWorkflowsForFamily(nextFamily);
@@ -122,63 +236,24 @@ export const ImageStudioDrawer: React.FC<ImageStudioDrawerProps> = ({
     setErrorMsg(null);
   };
 
-  // Load workflow defaults cleanly whenever active workflow changes
-  useEffect(() => {
-    const savedProfile = activeCheckpoint ? Storage.getImageModelProfile(activeCheckpoint) : null;
-    setWidth(activeWorkflow.defaults.width);
-    setHeight(activeWorkflow.defaults.height);
-    setSteps(activeWorkflow.defaults.steps);
-    setCfg(activeWorkflow.defaults.cfg);
-    setSampler(activeWorkflow.defaults.sampler);
-    setScheduler(activeWorkflow.defaults.scheduler);
-    setDenoise(activeWorkflow.defaults.denoise);
-    setUpscaleBy(activeWorkflow.defaults.upscaleBy);
-    setUpscaleModel(activeWorkflow.defaults.upscaleModel);
-    // Prefer workflow's tuned negative prompt; fall back to model profile if workflow default is empty
-    setNegativePrompt(
-      activeWorkflow.defaults.negativePrompt ||
-        (activeWorkflow.mode === "txt2img" ? savedProfile?.negativePrompt || "" : "")
-    );
-    setErrorMsg(null);
-  }, [activeWorkflow, activeCheckpoint]);
-
-  // Initialize mask canvas matching source image resolution
-  useEffect(() => {
-    if (activeWorkflow.mode !== "inpaint" || !sourceDims || !maskCanvasRef.current) return;
-    const canvas = maskCanvasRef.current;
-    canvas.width = sourceDims.w;
-    canvas.height = sourceDims.h;
-    const ctx = canvas.getContext("2d");
-    if (ctx) {
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-    }
-    maskHistoryRef.current = [];
-    setHasMaskStrokes(false);
-  }, [sourceDims, sourceImageDataUrl, activeWorkflow.mode]);
-
-  // Close on Escape (desktop) when not actively drawing
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isOpen, onClose]);
-
-  const loadSourceDataUrl = useCallback((url: string) => {
-    const img = new Image();
-    img.crossOrigin = "anonymous";
-    img.onload = () => {
-      setSourceDims({ w: img.naturalWidth || 1024, h: img.naturalHeight || 1024 });
-      setSourceImageDataUrl(url);
-      setErrorMsg(null);
-    };
-    img.onerror = () => {
-      setErrorMsg(isFa ? "خطا در بارگذاری تصویر." : "Failed to load image.");
-    };
-    img.src = url;
-  }, [isFa]);
+  const loadSourceDataUrl = useCallback(
+    (url: string) => {
+      const img = new Image();
+      img.crossOrigin = "anonymous";
+      img.onload = () => {
+        setSourceImageDataUrl(url);
+        setStageView("source");
+        setHasMaskStrokes(false);
+        maskHistoryRef.current = [];
+        setErrorMsg(null);
+      };
+      img.onerror = () => {
+        setErrorMsg(isFa ? "خطا در بارگذاری تصویر." : "Failed to load image.");
+      };
+      img.src = url;
+    },
+    [isFa]
+  );
 
   const handleFileSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -193,7 +268,7 @@ export const ImageStudioDrawer: React.FC<ImageStudioDrawerProps> = ({
     e.target.value = "";
   };
 
-  // Mask Canvas Pointer Drawing
+  // Mask Canvas Drawing
   const getCanvasPoint = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const canvas = maskCanvasRef.current;
     if (!canvas) return null;
@@ -210,22 +285,18 @@ export const ImageStudioDrawer: React.FC<ImageStudioDrawerProps> = ({
     const canvas = maskCanvasRef.current;
     const ctx = canvas?.getContext("2d");
     const pt = getCanvasPoint(e);
-    if (!canvas || !ctx || !pt) return;
+    if (!canvas || !ctx || !pt || isGenerating || isMorphRevealing) return;
 
     e.preventDefault();
     canvas.setPointerCapture(e.pointerId);
-    // Snapshot for Undo
     try {
       const snap = ctx.getImageData(0, 0, canvas.width, canvas.height);
       maskHistoryRef.current.push(snap);
       if (maskHistoryRef.current.length > 20) maskHistoryRef.current.shift();
-    } catch {
-      // ignore snapshot failure on huge canvases
-    }
+    } catch {}
 
     isDrawingRef.current = true;
     lastPointRef.current = pt;
-
     const scaledBrush = Math.max(
       4,
       (brushSize / Math.max(1, canvas.getBoundingClientRect().width)) * canvas.width
@@ -233,7 +304,7 @@ export const ImageStudioDrawer: React.FC<ImageStudioDrawerProps> = ({
 
     ctx.save();
     ctx.globalCompositeOperation = isEraser ? "destination-out" : "source-over";
-    ctx.fillStyle = "rgba(255, 64, 64, 1)";
+    ctx.fillStyle = "rgba(59, 130, 246, 1)";
     ctx.beginPath();
     ctx.arc(pt.x, pt.y, scaledBrush / 2, 0, Math.PI * 2);
     ctx.fill();
@@ -257,7 +328,7 @@ export const ImageStudioDrawer: React.FC<ImageStudioDrawerProps> = ({
 
     ctx.save();
     ctx.globalCompositeOperation = isEraser ? "destination-out" : "source-over";
-    ctx.strokeStyle = "rgba(255, 64, 64, 1)";
+    ctx.strokeStyle = "rgba(59, 130, 246, 1)";
     ctx.lineWidth = scaledBrush;
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
@@ -282,7 +353,6 @@ export const ImageStudioDrawer: React.FC<ImageStudioDrawerProps> = ({
     const snap = maskHistoryRef.current.pop();
     if (!canvas || !ctx || !snap) return;
     ctx.putImageData(snap, 0, 0);
-    // Re-check if any painted pixels remain
     const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
     let any = false;
     for (let i = 3; i < pixels.length; i += 16) {
@@ -303,10 +373,6 @@ export const ImageStudioDrawer: React.FC<ImageStudioDrawerProps> = ({
     setHasMaskStrokes(false);
   };
 
-  /**
-   * Exports a pure opaque RGB mask PNG (red = masked area, black = keep original)
-   * to completely prevent HTML5 canvas premultiplied-alpha black halos in ComfyUI.
-   */
   const exportOpaqueRedMaskDataUrl = (): string | null => {
     const srcCanvas = maskCanvasRef.current;
     if (!srcCanvas) return null;
@@ -323,8 +389,7 @@ export const ImageStudioDrawer: React.FC<ImageStudioDrawerProps> = ({
     const o = outData.data;
     let painted = false;
     for (let i = 0; i < s.length; i += 4) {
-      const alpha = s[i + 3];
-      if (alpha > 20) {
+      if (s[i + 3] > 20) {
         painted = true;
         o[i] = 255;
         o[i + 1] = 0;
@@ -342,12 +407,10 @@ export const ImageStudioDrawer: React.FC<ImageStudioDrawerProps> = ({
     return out.toDataURL("image/png");
   };
 
-  // Build English prompt via local LLM (chat context + model's editable promptGuide, OR prompt-only!)
   const handleBuildWithLlm = async () => {
-    if (isEnhancing || !chatModel) {
-      if (!chatModel) {
-        setErrorMsg(isFa ? "ابتدا یک مدل چت در برنامه انتخاب کنید." : "Select a chat model first.");
-      }
+    if (isEnhancing || isGenerating) return;
+    if (!chatModel) {
+      setErrorMsg(isFa ? "ابتدا یک مدل چت در برنامه انتخاب کنید." : "Select a chat model first.");
       return;
     }
 
@@ -381,12 +444,16 @@ export const ImageStudioDrawer: React.FC<ImageStudioDrawerProps> = ({
 
   const handleStop = () => {
     abortControllerRef.current?.abort();
+    activeSocketRef.current?.close();
+    activeSocketRef.current = null;
     void ComfyApi.interrupt(settings.comfyUiEndpoint);
   };
 
   const handleGenerate = async () => {
-    if (isGenerating) return;
+    // Guard against Enter while LLM enhancement is running (fixes B8)
+    if (isGenerating || isEnhancing || isMorphRevealing) return;
     setErrorMsg(null);
+    setIsAdvancedOpen(false);
 
     if (activeWorkflow.mode === "txt2img" && !positivePrompt.trim()) {
       setErrorMsg(isFa ? "پرامپت مثبت را وارد کنید." : "Please enter a positive prompt.");
@@ -399,6 +466,13 @@ export const ImageStudioDrawer: React.FC<ImageStudioDrawerProps> = ({
 
     let maskDataUrl: string | null = null;
     if (activeWorkflow.mode === "inpaint") {
+      if (stageView !== "source") {
+        setStageView("source");
+        setErrorMsg(
+          isFa ? "لطفاً روی عکس منبع ماسک بکشید." : "Please paint a mask on the source image first."
+        );
+        return;
+      }
       maskDataUrl = exportOpaqueRedMaskDataUrl();
       if (!maskDataUrl) {
         setErrorMsg(isFa ? "ابتدا ناحیهٔ موردنظر را با قلم ماسک بکشید." : "Please paint a mask area first.");
@@ -407,8 +481,11 @@ export const ImageStudioDrawer: React.FC<ImageStudioDrawerProps> = ({
     }
 
     setIsGenerating(true);
+    setMorphRevealUrl(null);
+    setIsMorphRevealing(false);
     setProgressPercent(2);
     setProgressText(isFa ? "در حال آماده‌سازی..." : "Preparing...");
+
     const abortController = new AbortController();
     abortControllerRef.current = abortController;
 
@@ -424,12 +501,13 @@ export const ImageStudioDrawer: React.FC<ImageStudioDrawerProps> = ({
         setProgressText(`${p.step} / ${p.totalSteps}`);
       },
     });
+    activeSocketRef.current = progressSocket;
 
     try {
       let sourceImageFilename: string | undefined;
       let maskImageFilename: string | undefined;
 
-      if (sourceImageDataUrl) {
+      if (sourceImageDataUrl && (activeWorkflow.mode === "upscale" || activeWorkflow.mode === "inpaint")) {
         setProgressText(isFa ? "آپلود عکس..." : "Uploading image...");
         const uploaded = await ComfyApi.uploadImage({
           imageDataUrl: sourceImageDataUrl,
@@ -465,7 +543,7 @@ export const ImageStudioDrawer: React.FC<ImageStudioDrawerProps> = ({
         maskImageFilename,
       });
 
-      setProgressText(isFa ? "ارسال به ComfyUI..." : "Queueing in ComfyUI...");
+      setProgressText(isFa ? "در حال تولید..." : "Generating...");
       const { promptId } = await ComfyApi.queueWorkflowGraph({
         promptGraph: graph,
         clientId,
@@ -488,221 +566,480 @@ export const ImageStudioDrawer: React.FC<ImageStudioDrawerProps> = ({
       });
 
       setResultImageUrl(result.imageUrl);
+      setStageView("result");
       setProgressPercent(100);
-      setProgressText(isFa ? "آماده شد" : "Done");
+      setProgressText("100%");
+      // Trigger smooth Liquid Morph reveal from dark gray / source -> generated image
+      setMorphRevealUrl(result.imageUrl);
+      setIsMorphRevealing(true);
     } catch (err: any) {
-      if (err?.name === "AbortError") {
-        setProgressText(isFa ? "لغو شد" : "Cancelled");
-      } else {
+      if (err?.name !== "AbortError") {
         setErrorMsg(err?.message || (isFa ? "خطا در اجرای ورکفلو." : "Workflow execution failed."));
       }
       progressSocket.close();
-    } finally {
       setIsGenerating(false);
+    } finally {
+      activeSocketRef.current = null;
       abortControllerRef.current = null;
     }
   };
 
+  const handleMorphRevealComplete = useCallback(() => {
+    setIsMorphRevealing(false);
+    setIsGenerating(false);
+    setMorphRevealUrl(null);
+  }, []);
+
   const handlePromptKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.nativeEvent.isComposing) return;
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       void handleGenerate();
     }
   };
 
-  const handleDownloadResult = async () => {
-    if (!resultImageUrl) return;
-    try {
-      const res = await fetch(resultImageUrl);
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `${activeWorkflow.id}-${Date.now()}.png`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
-    } catch {
-      window.open(resultImageUrl, "_blank");
-    }
-  };
-
   if (!isOpen) return null;
+
+  const isBusy = isGenerating || isMorphRevealing;
+  const stageAspect = width / Math.max(1, height);
+  const showSourceCanvas =
+    (activeWorkflow.mode === "inpaint" || activeWorkflow.mode === "upscale") &&
+    stageView === "source" &&
+    Boolean(sourceImageDataUrl);
 
   return (
     <>
-      {/* Subtle backdrop on mobile */}
+      {/* Backdrop on mobile/tablet OR half overlay */}
       <div
-        className="fixed inset-0 z-40 bg-black/35 md:hidden animate-fadeIn"
+        className={`fixed inset-0 z-40 bg-black/45 animate-fadeIn ${
+          isFull ? "hidden" : "lg:hidden"
+        }`}
         onClick={onClose}
       />
 
       <aside
-        dir={isFa ? "rtl" : "ltr"}
-        aria-label={isFa ? "پنل تولید تصویر" : "Image Studio"}
-        className="glass-sidebar fixed md:relative inset-y-0 end-0 z-50 md:z-20 w-[min(100vw,460px)] md:w-[min(54vw,520px)] lg:w-[min(56vw,780px)] xl:w-[840px] max-w-full h-[100dvh] md:h-full bg-[var(--surface-raised)] border-s border-[var(--border)] shadow-2xl md:shadow-none flex flex-col overflow-hidden animate-fadeIn transition-[width] duration-200 ease-out"
+        dir="ltr"
+        aria-label={isFa ? "استودیو تصویر" : "Image Studio"}
+        className={
+          isFull
+            ? "fixed inset-0 z-50 w-full h-[100dvh] bg-[var(--canvas)] text-[var(--text)] flex flex-col overflow-hidden animate-fadeIn"
+            : "fixed lg:relative inset-y-0 right-0 z-50 lg:z-20 w-[min(100vw,480px)] lg:w-[50vw] lg:max-w-[780px] h-[100dvh] lg:h-full bg-[var(--canvas)] border-s border-[var(--border)] text-[var(--text)] shadow-2xl lg:shadow-none flex flex-col overflow-hidden animate-fadeIn"
+        }
       >
-        {/* Minimal Header (safe-area aware on notched phones) */}
-        <header className="min-h-[52px] pt-[env(safe-area-inset-top)] shrink-0 px-4 border-b border-[var(--border-subtle-token)] flex items-center justify-between gap-2">
+        {/* Ultra-minimal Window Bar: Expand/Half + Close */}
+        <div className="min-h-[44px] pt-[env(safe-area-inset-top)] px-4 flex items-center justify-between gap-2 border-b border-[var(--border-subtle-token)] shrink-0">
           <div className="flex items-center gap-2 min-w-0">
-            <Sparkles className="w-4 h-4 text-[var(--accent)] shrink-0" strokeWidth={1.7} />
-            <h2 className="text-[15px] sm:text-[14px] font-semibold text-[var(--text)] truncate">
-              {isFa ? "تولید تصویر" : "Image Studio"}
-            </h2>
+            <span className="w-2 h-2 rounded-full bg-[var(--accent)] shrink-0" />
+            <span className="text-[13px] font-medium text-[var(--text-2)] truncate">
+              {isFa ? "استودیو تصویر" : "Image Studio"}
+            </span>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="min-w-[40px] min-h-[40px] sm:min-w-[34px] sm:min-h-[34px] flex items-center justify-center rounded-[var(--radius-control)] text-[var(--text-3)] hover:text-[var(--text)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
-            aria-label={isFa ? "بستن" : "Close"}
+
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => onSetMode(isFull ? "half" : "full")}
+              className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-[var(--text-3)] hover:text-[var(--text)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+              title={isFull ? (isFa ? "نصف صفحه" : "Half screen") : (isFa ? "تمام صفحه" : "Full screen")}
+              aria-label={isFull ? "Half screen" : "Full screen"}
+            >
+              {isFull ? <Minimize2 className="w-4 h-4" strokeWidth={1.7} /> : <Maximize2 className="w-4 h-4" strokeWidth={1.7} />}
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-[var(--text-3)] hover:text-[var(--text)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+              title={isFa ? "بستن" : "Close"}
+              aria-label="Close"
+            >
+              <X className="w-4 h-4" strokeWidth={1.8} />
+            </button>
+          </div>
+        </div>
+
+        {/* Main Studio Body: Matches Reference Mockups (2-col on full/lg, centered stack on mobile/half) */}
+        <div
+          className={`flex-1 min-h-0 overflow-y-auto custom-scrollbar px-4 sm:px-6 py-4 sm:py-6 pb-[max(1.25rem,env(safe-area-inset-bottom))] ${
+            isFull ? "flex items-center justify-center" : ""
+          }`}
+        >
+          <div
+            className={`w-full mx-auto flex flex-col gap-5 ${
+              isFull
+                ? "max-w-[1260px] h-full lg:grid lg:grid-cols-[minmax(320px,440px)_minmax(0,1fr)] lg:gap-8 lg:items-center"
+                : "max-w-[540px]"
+            }`}
           >
-            <X className="w-4 h-4" strokeWidth={1.7} />
-          </button>
-        </header>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handleFileSelected}
+              className="hidden"
+            />
 
-        {/* Responsive Workspace: single vertical scroll on phone, spacious 2-column on desktop (lg+) */}
-        <div className="flex-1 min-h-0 flex flex-col overflow-y-auto lg:overflow-hidden lg:grid lg:grid-cols-[minmax(320px,390px)_minmax(0,1fr)] custom-scrollbar">
-          {/* Controls Column */}
-          <div className="min-w-0 lg:overflow-y-auto lg:custom-scrollbar p-4 space-y-4 lg:border-e lg:border-[var(--border-subtle-token)] shrink-0">
-            {/* 1. Model Selector (Only Pony & BigLust) */}
-            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-[var(--radius-control)] bg-[var(--surface)] border border-[var(--border-subtle-token)]">
-              <button
-                type="button"
-                onClick={() => handleSelectFamily("pony")}
-                className={`min-h-[40px] sm:min-h-[34px] py-1.5 px-2 rounded-[calc(var(--radius-control)-2px)] text-[13px] sm:text-[12.5px] font-medium transition-colors cursor-pointer ${
-                  family === "pony"
-                    ? "bg-[var(--accent)] text-[var(--accent-ink)]"
-                    : "text-[var(--text-2)] hover:text-[var(--text)]"
+            {/* IMAGE / LIQUID MORPH / MASK STAGE */}
+            <div className={`flex flex-col items-center justify-center min-w-0 ${isFull ? "h-full" : ""}`}>
+              <div
+                className={`relative w-full overflow-hidden rounded-2xl border border-[var(--border)] bg-[#24262b] flex items-center justify-center shadow-lg ${
+                  isFull ? "max-h-[82vh] h-full lg:min-h-[480px]" : "max-h-[48vh] min-h-[260px]"
                 }`}
+                style={{
+                  aspectRatio:
+                    !showSourceCanvas && !resultImageUrl && !isFull
+                      ? `${Math.min(1.5, Math.max(0.65, stageAspect))}`
+                      : undefined,
+                }}
               >
-                Pony V6 XL (5)
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSelectFamily("biglust")}
-                className={`min-h-[40px] sm:min-h-[34px] py-1.5 px-2 rounded-[calc(var(--radius-control)-2px)] text-[13px] sm:text-[12.5px] font-medium transition-colors cursor-pointer ${
-                  family === "biglust"
-                    ? "bg-[var(--accent)] text-[var(--accent-ink)]"
-                    : "text-[var(--text-2)] hover:text-[var(--text)]"
-                }`}
-              >
-                BigLust v1.6 (4)
-              </button>
-            </div>
-
-            {/* 2. Workflow Selector */}
-            <div className="space-y-1.5">
-              <label className="block text-[12.5px] sm:text-[12px] font-medium text-[var(--text-2)]">
-                {isFa ? "ورکفلو" : "Workflow"}
-              </label>
-              <div className="space-y-1.5 sm:space-y-1">
-                {workflows.map((wf) => {
-                  const selected = wf.id === activeWorkflow.id;
-                  return (
-                    <button
-                      key={wf.id}
-                      type="button"
-                      onClick={() => setWorkflowId(wf.id)}
-                      className={`w-full min-h-[44px] sm:min-h-[38px] px-3 py-2 rounded-[var(--radius-control)] border text-start transition-colors flex items-center justify-between gap-2 cursor-pointer ${
-                        selected
-                          ? "border-[var(--accent)] bg-[var(--accent)]/10 text-[var(--text)]"
-                          : "border-[var(--border-subtle-token)] bg-[var(--surface)] text-[var(--text-2)] hover:text-[var(--text)] hover:border-[var(--border)]"
-                      }`}
-                    >
-                      <div className="min-w-0">
-                        <div className="text-[13px] sm:text-[12.5px] font-medium truncate">
-                          <span dir="ltr" className="font-mono text-[11px] opacity-70 me-1.5">
-                            {wf.numberLabel}
-                          </span>
-                          {isFa ? wf.titleFa : wf.titleEn}
-                        </div>
+                {/* Live WebGL2 Liquid Morph (starts dark gray #24262b -> morphs into crisp result!) */}
+                {isBusy ? (
+                  <>
+                    <LiquidMorphCanvas
+                      startColor="#24262b"
+                      sourceUrl={
+                        activeWorkflow.mode === "inpaint" || activeWorkflow.mode === "upscale"
+                          ? sourceImageDataUrl
+                          : null
+                      }
+                      revealUrl={morphRevealUrl}
+                      aspectRatio={stageAspect}
+                      glass={1.0}
+                      onRevealComplete={handleMorphRevealComplete}
+                      className="absolute inset-0 w-full h-full"
+                    />
+                    {!isMorphRevealing && (
+                      <div className="relative z-10 px-4 py-2 rounded-full bg-black/50 border border-white/15 backdrop-blur-md flex items-center gap-2.5 text-white shadow-xl">
+                        <span className="font-mono text-[14px] font-semibold tabular-nums">
+                          {progressPercent}%
+                        </span>
+                        <span className="h-3.5 w-px bg-white/20" />
+                        <span className="font-mono text-[12px] text-white/80">{progressText}</span>
                       </div>
-                      <span dir="ltr" className="text-[11px] text-[var(--text-3)] shrink-0 font-mono">
-                        {wf.mode === "inpaint" ? "Mask" : wf.mode === "upscale" ? "Upscale" : wf.subtitleEn.split("·")[0].trim()}
-                      </span>
-                    </button>
-                  );
-                })}
+                    )}
+                  </>
+                ) : showSourceCanvas && sourceImageDataUrl ? (
+                  <div className="relative inline-flex max-w-full max-h-full select-none">
+                    <img
+                      ref={sourceImgRef}
+                      src={sourceImageDataUrl}
+                      alt="Source"
+                      onLoad={syncCanvasDimensions}
+                      className={`${
+                        isFull ? "max-h-[78vh]" : "max-h-[46vh]"
+                      } w-auto max-w-full object-contain block pointer-events-none`}
+                    />
+                    {activeWorkflow.mode === "inpaint" && (
+                      <canvas
+                        ref={maskCanvasRef}
+                        onPointerDown={handleMaskPointerDown}
+                        onPointerMove={handleMaskPointerMove}
+                        onPointerUp={handleMaskPointerUp}
+                        onPointerCancel={handleMaskPointerUp}
+                        className="absolute inset-0 w-full h-full opacity-55 cursor-crosshair"
+                        style={{ touchAction: "none" }}
+                      />
+                    )}
+                  </div>
+                ) : resultImageUrl ? (
+                  <img
+                    src={resultImageUrl}
+                    alt="Generated output"
+                    onClick={() => setIsViewerOpen(true)}
+                    className={`${
+                      isFull ? "max-h-[80vh]" : "max-h-[46vh]"
+                    } max-w-full object-contain block cursor-pointer hover:opacity-95 transition-opacity`}
+                  />
+                ) : (activeWorkflow.mode === "inpaint" || activeWorkflow.mode === "upscale") ? (
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="w-full h-full min-h-[260px] flex flex-col items-center justify-center gap-2.5 text-[var(--text-3)] hover:text-[var(--text)] transition-colors cursor-pointer px-6 text-center"
+                  >
+                    <Upload className="w-6 h-6 opacity-70" strokeWidth={1.5} />
+                    <span className="text-[13px]">
+                      {isFa
+                        ? "برای انتخاب عکس کلیک کنید"
+                        : "Click to upload an image"}
+                    </span>
+                  </button>
+                ) : (
+                  <div className="flex flex-col items-center justify-center gap-2 text-white/40 px-6 text-center">
+                    <Sparkles className="w-6 h-6 opacity-60" strokeWidth={1.4} />
+                    <span className="text-[12.5px]">
+                      {isFa ? "آماده ساخت تصویر" : "Ready to generate"}
+                    </span>
+                  </div>
+                )}
+
+                {/* Floating Source/Result switch & actions when image exists */}
+                {!isBusy && (resultImageUrl || sourceImageDataUrl) && (
+                  <div className="absolute top-2.5 inset-x-2.5 flex items-center justify-between gap-2 pointer-events-none">
+                    <div className="flex items-center gap-1 pointer-events-auto">
+                      {sourceImageDataUrl && resultImageUrl && (
+                        <div className="inline-flex p-0.5 rounded-full bg-black/55 border border-white/15 backdrop-blur-md text-[11px]">
+                          <button
+                            type="button"
+                            onClick={() => setStageView("source")}
+                            className={`px-2.5 py-1 rounded-full cursor-pointer transition-colors ${
+                              stageView === "source" ? "bg-[var(--accent)] text-[var(--accent-ink)]" : "text-white/75"
+                            }`}
+                          >
+                            {isFa ? "منبع" : "Source"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setStageView("result")}
+                            className={`px-2.5 py-1 rounded-full cursor-pointer transition-colors ${
+                              stageView === "result" ? "bg-[var(--accent)] text-[var(--accent-ink)]" : "text-white/75"
+                            }`}
+                          >
+                            {isFa ? "خروجی" : "Result"}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-1 pointer-events-auto">
+                      {(activeWorkflow.mode === "inpaint" || activeWorkflow.mode === "upscale") && (
+                        <>
+                          {lastGeneratedImageUrl && (
+                            <button
+                              type="button"
+                              onClick={() => loadSourceDataUrl(lastGeneratedImageUrl)}
+                              className="px-2.5 py-1 rounded-full bg-black/55 border border-white/15 backdrop-blur-md text-[11px] text-white/85 hover:text-white cursor-pointer"
+                            >
+                              {isFa ? "آخرین عکس" : "Latest"}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => fileInputRef.current?.click()}
+                            className="p-1.5 rounded-full bg-black/55 border border-white/15 backdrop-blur-md text-white/85 hover:text-white cursor-pointer"
+                            title={isFa ? "آپلود عکس جدید" : "Upload new image"}
+                          >
+                            <Upload className="w-3.5 h-3.5" strokeWidth={1.6} />
+                          </button>
+                        </>
+                      )}
+
+                      {resultImageUrl && stageView === "result" && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              loadSourceDataUrl(resultImageUrl);
+                              const up = workflows.find((w) => w.mode === "upscale");
+                              if (up) setWorkflowId(up.id);
+                            }}
+                            className="p-1.5 rounded-full bg-black/55 border border-white/15 backdrop-blur-md text-white/85 hover:text-white cursor-pointer"
+                            title={isFa ? "ارسال به Upscale" : "Send to Upscale"}
+                          >
+                            <ArrowUpRight className="w-3.5 h-3.5" strokeWidth={1.7} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void downloadImageReliable(resultImageUrl, `${activeWorkflow.id}-${Date.now()}.png`)}
+                            className="p-1.5 rounded-full bg-black/55 border border-white/15 backdrop-blur-md text-white/85 hover:text-white cursor-pointer"
+                            title={isFa ? "دانلود" : "Download"}
+                          >
+                            <Download className="w-3.5 h-3.5" strokeWidth={1.7} />
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
 
-            {/* 4. Positive Prompt + Build with LLM */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <label className="text-[12.5px] sm:text-[12px] font-medium text-[var(--text-2)]">
-                  {isFa ? "پرامپت مثبت" : "Positive Prompt"}
-                </label>
+            {/* CONTROLS COLUMN (Exact layout of both reference designs, gray + blue theme tokens!) */}
+            <div className="flex flex-col gap-4 min-w-0">
+              {/* Row 1: Mask Tools + Blue Slider + Model Dropdown Pill */}
+              <div className="flex items-center justify-between gap-2.5">
+                <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleUndoMask}
+                    disabled={activeWorkflow.mode !== "inpaint"}
+                    className="w-9 h-9 rounded-lg border border-[var(--border)] bg-[var(--surface)]/70 flex items-center justify-center text-[var(--text-2)] hover:text-[var(--text)] disabled:opacity-35 transition-colors cursor-pointer"
+                    title={isFa ? "بازگشت" : "Undo"}
+                  >
+                    <Undo2 className="w-4 h-4" strokeWidth={1.6} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsEraser(false)}
+                    disabled={activeWorkflow.mode !== "inpaint"}
+                    className={`w-9 h-9 rounded-lg border flex items-center justify-center transition-colors cursor-pointer disabled:opacity-35 ${
+                      activeWorkflow.mode === "inpaint" && !isEraser
+                        ? "border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--accent)]"
+                        : "border-[var(--border)] bg-[var(--surface)]/70 text-[var(--text-2)] hover:text-[var(--text)]"
+                    }`}
+                    title={isFa ? "قلم ماسک" : "Brush"}
+                  >
+                    <Paintbrush className="w-4 h-4" strokeWidth={1.6} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsEraser(true)}
+                    disabled={activeWorkflow.mode !== "inpaint"}
+                    className={`w-9 h-9 rounded-lg border flex items-center justify-center transition-colors cursor-pointer disabled:opacity-35 ${
+                      activeWorkflow.mode === "inpaint" && isEraser
+                        ? "border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--accent)]"
+                        : "border-[var(--border)] bg-[var(--surface)]/70 text-[var(--text-2)] hover:text-[var(--text)]"
+                    }`}
+                    title={isFa ? "پاک‌کن" : "Eraser"}
+                  >
+                    <Eraser className="w-4 h-4" strokeWidth={1.6} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleClearMask}
+                    disabled={activeWorkflow.mode !== "inpaint" || !hasMaskStrokes}
+                    className="w-9 h-9 rounded-lg border border-[var(--border)] bg-[var(--surface)]/70 flex items-center justify-center text-[var(--text-2)] hover:text-[var(--text)] disabled:opacity-35 transition-colors cursor-pointer"
+                    title={isFa ? "پاک کردن ماسک" : "Clear mask"}
+                  >
+                    <Trash2 className="w-4 h-4" strokeWidth={1.6} />
+                  </button>
+                </div>
+
+                {/* Blue Brush Slider */}
+                <input
+                  type="range"
+                  min={8}
+                  max={96}
+                  value={brushSize}
+                  onChange={(e) => setBrushSize(Number(e.target.value))}
+                  aria-label="Brush size"
+                  className="flex-1 min-w-[60px] max-w-[160px] h-1.5 accent-[var(--accent)] cursor-pointer"
+                />
+
+                {/* Model Dropdown Pill */}
+                <div className="relative shrink-0">
+                  <select
+                    value={family}
+                    onChange={(e) => handleSelectFamily(e.target.value as WorkflowFamily)}
+                    aria-label="Model family"
+                    className="appearance-none h-9 pl-3.5 pr-8 rounded-full border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] text-[12.5px] font-medium outline-none focus:border-[var(--accent)] cursor-pointer"
+                  >
+                    <option value="pony">Pony V6 XL</option>
+                    <option value="biglust">BigLust v1.6</option>
+                  </select>
+                  <ChevronDown className="w-3.5 h-3.5 text-[var(--text-3)] pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
+                </div>
+              </div>
+
+              {/* Row 2: Positive Prompt Rounded Card with Theme-Blue Side Bar */}
+              <div className="relative rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 focus-within:border-[var(--accent)] transition-colors">
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <span className="text-[12px] font-medium text-[var(--text-3)]">
+                    Positive Prompt
+                  </span>
+                  <button
+                    type="button"
+                    disabled={isEnhancing || isBusy}
+                    onClick={handleBuildWithLlm}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium text-[var(--accent)] hover:bg-[var(--accent)]/12 disabled:opacity-45 transition-colors cursor-pointer"
+                    title={isFa ? "ساخت پرامپت انگلیسی با مدل چت" : "Build prompt with local LLM"}
+                  >
+                    {isEnhancing ? (
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                    ) : (
+                      <Sparkles className="w-3 h-3" strokeWidth={1.8} />
+                    )}
+                    <span>{isFa ? "LLM" : "LLM"}</span>
+                  </button>
+                </div>
+                <div className="flex items-stretch gap-3">
+                  <textarea
+                    dir="auto"
+                    rows={3}
+                    enterKeyHint="send"
+                    value={positivePrompt}
+                    onChange={(e) => setPositivePrompt(e.target.value)}
+                    onKeyDown={handlePromptKeyDown}
+                    placeholder={
+                      isFa
+                        ? "توضیح عکس (فارسی یا انگلیسی)... Enter = ساخت"
+                        : "Describe your image... Press Enter to generate"
+                    }
+                    className="flex-1 min-w-0 bg-transparent outline-none text-[16px] sm:text-[13.5px] text-[var(--text)] placeholder:text-[var(--text-3)]/70 resize-none leading-relaxed"
+                  />
+                  <span className="w-[2px] rounded-full bg-[var(--accent)] opacity-85 shrink-0" />
+                </div>
+              </div>
+
+              {/* Row 3: Negative Prompt Rounded Card with Theme-Blue Side Bar */}
+              <div className="relative rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 focus-within:border-[var(--accent)] transition-colors">
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <span className="text-[12px] font-medium text-[var(--text-3)]">
+                    Negative Prompt
+                  </span>
+                </div>
+                <div className="flex items-stretch gap-3">
+                  <textarea
+                    dir="ltr"
+                    rows={2}
+                    value={negativePrompt}
+                    onChange={(e) => setNegativePrompt(e.target.value)}
+                    placeholder="Optional negative prompt..."
+                    className="flex-1 min-w-0 bg-transparent outline-none text-[16px] sm:text-[12.5px] text-[var(--text-2)] placeholder:text-[var(--text-3)]/60 resize-none leading-relaxed"
+                  />
+                  <span className="w-[2px] rounded-full bg-[var(--accent)] opacity-60 shrink-0" />
+                </div>
+              </div>
+
+              {/* Row 4: Sleek Workflow Pills Strip + Advanced Toggle */}
+              <div className="flex items-center gap-2">
+                <div className="flex-1 flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+                  {workflows.map((wf) => {
+                    const selected = wf.id === activeWorkflow.id;
+                    const shortLabel =
+                      wf.mode === "inpaint"
+                        ? isFa ? "ماسک" : "Mask"
+                        : wf.mode === "upscale"
+                          ? isFa ? "آپ‌اسکیل" : "Upscale"
+                          : wf.numberLabel === "01"
+                            ? isFa ? "ساده" : "Simple"
+                            : wf.numberLabel === "02"
+                              ? family === "pony" ? (isFa ? "کیفیت" : "Hires") : (isFa ? "حرفه‌ای" : "Pro")
+                              : isFa ? "حرفه‌ای" : "Pro";
+                    return (
+                      <button
+                        key={wf.id}
+                        type="button"
+                        onClick={() => setWorkflowId(wf.id)}
+                        title={isFa ? wf.titleFa : wf.titleEn}
+                        className={`px-3.5 py-1.5 rounded-full text-[12px] font-medium border whitespace-nowrap transition-all cursor-pointer shrink-0 ${
+                          selected
+                            ? "border-[var(--accent)] bg-[var(--accent)]/18 text-[var(--text)] shadow-[0_0_0_1px_var(--accent)]"
+                            : "border-[var(--border)] bg-[var(--surface)]/60 text-[var(--text-2)] hover:text-[var(--text)]"
+                        }`}
+                      >
+                        {shortLabel}
+                      </button>
+                    );
+                  })}
+                </div>
+
                 <button
                   type="button"
-                  disabled={isEnhancing}
-                  onClick={handleBuildWithLlm}
-                  className="min-h-[36px] sm:min-h-[30px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[var(--radius-control)] text-[12px] sm:text-[11.5px] font-medium bg-[var(--surface)] border border-[var(--border)] text-[var(--accent)] hover:bg-[var(--surface-hover)] disabled:opacity-50 transition-colors cursor-pointer"
-                  title={
-                    isFa
-                      ? "تبدیل/ساخت پرامپت انگلیسی با چت مدل لوکال (از چت یا همین متن)"
-                      : "Build English prompt with your local LLM from chat context or this text"
-                  }
+                  onClick={() => setIsAdvancedOpen((v) => !v)}
+                  className={`p-2 rounded-full border transition-colors cursor-pointer shrink-0 ${
+                    isAdvancedOpen
+                      ? "border-[var(--accent)] bg-[var(--accent)]/18 text-[var(--accent)]"
+                      : "border-[var(--border)] bg-[var(--surface)]/70 text-[var(--text-2)] hover:text-[var(--text)]"
+                  }`}
+                  title={isFa ? "تنظیمات پیشرفته" : "Advanced Settings"}
+                  aria-label="Advanced settings"
                 >
-                  {isEnhancing ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <Sparkles className="w-3.5 h-3.5" strokeWidth={1.7} />
-                  )}
-                  <span>{isFa ? "ساخت با LLM" : "Build with LLM"}</span>
+                  <SlidersHorizontal className="w-4 h-4" strokeWidth={1.6} />
                 </button>
               </div>
-              <textarea
-                dir="auto"
-                rows={4}
-                value={positivePrompt}
-                onChange={(e) => setPositivePrompt(e.target.value)}
-                onKeyDown={handlePromptKeyDown}
-                placeholder={
-                  activeWorkflow.mode === "inpaint"
-                    ? isFa
-                      ? "توصیف کنید داخل ناحیه ماسک چه باشد... (Enter = اجرا)"
-                      : "Describe what should appear in the mask... (Enter to run)"
-                    : activeWorkflow.mode === "upscale"
-                      ? isFa
-                        ? "اختیاری: سبک/جزئیات (Enter = اجرا)"
-                        : "Optional style/detail hints (Enter to run)"
-                      : isFa
-                        ? "توضیح عکس (فارسی یا انگلیسی)... Enter = ساخت"
-                        : "Describe the image... Enter to generate"
-                }
-                className="w-full px-3 py-2.5 rounded-[var(--radius-control)] bg-[var(--surface)] border border-[var(--border)] focus:border-[var(--accent)] outline-none text-[16px] sm:text-[13px] text-[var(--text)] resize-y leading-relaxed"
-              />
-            </div>
 
-            {/* 5. Negative Prompt */}
-            <div className="space-y-1.5">
-              <label className="text-[12.5px] sm:text-[12px] font-medium text-[var(--text-2)]">
-                {isFa ? "پرامپت منفی" : "Negative Prompt"}
-              </label>
-              <textarea
-                dir="ltr"
-                rows={2}
-                value={negativePrompt}
-                onChange={(e) => setNegativePrompt(e.target.value)}
-                placeholder="Optional negative prompt..."
-                className="w-full px-3 py-2 rounded-[var(--radius-control)] bg-[var(--surface)] border border-[var(--border-subtle-token)] focus:border-[var(--accent)] outline-none font-mono text-[16px] sm:text-[11.5px] text-[var(--text-2)] resize-y leading-relaxed"
-              />
-            </div>
-
-            {/* 6. Collapsible Advanced Settings */}
-            <div className="rounded-[var(--radius-control)] border border-[var(--border-subtle-token)] bg-[var(--surface)]/50 overflow-hidden">
-              <button
-                type="button"
-                onClick={() => setIsAdvancedOpen((v) => !v)}
-                className="w-full min-h-[42px] sm:min-h-[36px] px-3 py-2 flex items-center justify-between text-[12.5px] sm:text-[12px] font-medium text-[var(--text-2)] hover:text-[var(--text)] cursor-pointer"
-              >
-                <span>{isFa ? "تنظیمات پیشرفته" : "Advanced Settings"}</span>
-                {isAdvancedOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-              </button>
-
+              {/* Collapsible Advanced Settings */}
               {isAdvancedOpen && (
-                <div className="px-3 pb-3 pt-2 border-t border-[var(--border-subtle-token)] grid grid-cols-2 gap-2.5 text-[12px]">
+                <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3.5 grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-[12px] animate-fadeIn">
                   {activeWorkflow.mode === "txt2img" && (
                     <>
                       <label className="space-y-1">
@@ -714,7 +1051,7 @@ export const ImageStudioDrawer: React.FC<ImageStudioDrawerProps> = ({
                           max={2048}
                           value={width}
                           onChange={(e) => setWidth(Number(e.target.value))}
-                          className="w-full px-2.5 py-2 sm:py-1.5 rounded-[var(--radius-control)] bg-[var(--canvas)] border border-[var(--border)] text-[var(--text)] font-mono text-[16px] sm:text-[12px]"
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--canvas)] border border-[var(--border)] text-[var(--text)] font-mono text-[16px] sm:text-[12px] outline-none"
                         />
                       </label>
                       <label className="space-y-1">
@@ -726,12 +1063,11 @@ export const ImageStudioDrawer: React.FC<ImageStudioDrawerProps> = ({
                           max={2048}
                           value={height}
                           onChange={(e) => setHeight(Number(e.target.value))}
-                          className="w-full px-2.5 py-2 sm:py-1.5 rounded-[var(--radius-control)] bg-[var(--canvas)] border border-[var(--border)] text-[var(--text)] font-mono text-[16px] sm:text-[12px]"
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--canvas)] border border-[var(--border)] text-[var(--text)] font-mono text-[16px] sm:text-[12px] outline-none"
                         />
                       </label>
                     </>
                   )}
-
                   {activeWorkflow.mode === "upscale" && (
                     <>
                       <label className="space-y-1">
@@ -743,7 +1079,7 @@ export const ImageStudioDrawer: React.FC<ImageStudioDrawerProps> = ({
                           max={4}
                           value={upscaleBy}
                           onChange={(e) => setUpscaleBy(Number(e.target.value))}
-                          className="w-full px-2.5 py-2 sm:py-1.5 rounded-[var(--radius-control)] bg-[var(--canvas)] border border-[var(--border)] text-[var(--text)] font-mono text-[16px] sm:text-[12px]"
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--canvas)] border border-[var(--border)] text-[var(--text)] font-mono text-[16px] sm:text-[12px] outline-none"
                         />
                       </label>
                       <label className="space-y-1">
@@ -751,18 +1087,15 @@ export const ImageStudioDrawer: React.FC<ImageStudioDrawerProps> = ({
                         <select
                           value={upscaleModel}
                           onChange={(e) => setUpscaleModel(e.target.value)}
-                          className="w-full px-2 py-2 sm:py-1.5 rounded-[var(--radius-control)] bg-[var(--canvas)] border border-[var(--border)] text-[var(--text)] text-[14px] sm:text-[11px] font-mono"
+                          className="w-full px-2 py-1.5 rounded-lg bg-[var(--canvas)] border border-[var(--border)] text-[var(--text)] font-mono text-[14px] sm:text-[11px] outline-none"
                         >
                           {AVAILABLE_UPSCALERS.map((u) => (
-                            <option key={u} value={u}>
-                              {u}
-                            </option>
+                            <option key={u} value={u}>{u}</option>
                           ))}
                         </select>
                       </label>
                     </>
                   )}
-
                   <label className="space-y-1">
                     <span className="text-[var(--text-3)]">Steps</span>
                     <input
@@ -771,10 +1104,9 @@ export const ImageStudioDrawer: React.FC<ImageStudioDrawerProps> = ({
                       max={100}
                       value={steps}
                       onChange={(e) => setSteps(Number(e.target.value))}
-                      className="w-full px-2.5 py-2 sm:py-1.5 rounded-[var(--radius-control)] bg-[var(--canvas)] border border-[var(--border)] text-[var(--text)] font-mono text-[16px] sm:text-[12px]"
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--canvas)] border border-[var(--border)] text-[var(--text)] font-mono text-[16px] sm:text-[12px] outline-none"
                     />
                   </label>
-
                   <label className="space-y-1">
                     <span className="text-[var(--text-3)]">CFG</span>
                     <input
@@ -784,366 +1116,105 @@ export const ImageStudioDrawer: React.FC<ImageStudioDrawerProps> = ({
                       max={20}
                       value={cfg}
                       onChange={(e) => setCfg(Number(e.target.value))}
-                      className="w-full px-2.5 py-2 sm:py-1.5 rounded-[var(--radius-control)] bg-[var(--canvas)] border border-[var(--border)] text-[var(--text)] font-mono text-[16px] sm:text-[12px]"
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--canvas)] border border-[var(--border)] text-[var(--text)] font-mono text-[16px] sm:text-[12px] outline-none"
                     />
                   </label>
-
-                  {(activeWorkflow.mode === "inpaint" || activeWorkflow.mode === "upscale" || activeWorkflow.numberLabel !== "01") && (
-                    <label className="space-y-1">
-                      <span className="text-[var(--text-3)]">Denoise</span>
-                      <input
-                        type="number"
-                        step={0.02}
-                        min={0.05}
-                        max={1.0}
-                        value={denoise}
-                        onChange={(e) => setDenoise(Number(e.target.value))}
-                        className="w-full px-2.5 py-2 sm:py-1.5 rounded-[var(--radius-control)] bg-[var(--canvas)] border border-[var(--border)] text-[var(--text)] font-mono text-[16px] sm:text-[12px]"
-                      />
-                    </label>
-                  )}
-
                   <label className="space-y-1">
-                    <span className="text-[var(--text-3)]">Seed (0 = random)</span>
+                    <span className="text-[var(--text-3)]">Denoise</span>
+                    <input
+                      type="number"
+                      step={0.05}
+                      min={0.05}
+                      max={1.0}
+                      value={denoise}
+                      onChange={(e) => setDenoise(Number(e.target.value))}
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--canvas)] border border-[var(--border)] text-[var(--text)] font-mono text-[16px] sm:text-[12px] outline-none"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-[var(--text-3)]">Seed</span>
                     <input
                       type="number"
                       min={0}
                       value={seed}
                       onChange={(e) => setSeed(Number(e.target.value))}
-                      className="w-full px-2.5 py-2 sm:py-1.5 rounded-[var(--radius-control)] bg-[var(--canvas)] border border-[var(--border)] text-[var(--text)] font-mono text-[16px] sm:text-[12px]"
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--canvas)] border border-[var(--border)] text-[var(--text)] font-mono text-[16px] sm:text-[12px] outline-none"
                     />
                   </label>
-
                   <label className="space-y-1">
                     <span className="text-[var(--text-3)]">Sampler</span>
                     <select
                       value={sampler}
                       onChange={(e) => setSampler(e.target.value)}
-                      className="w-full px-2 py-2 sm:py-1.5 rounded-[var(--radius-control)] bg-[var(--canvas)] border border-[var(--border)] text-[var(--text)] font-mono text-[14px] sm:text-[11px]"
+                      className="w-full px-2 py-1.5 rounded-lg bg-[var(--canvas)] border border-[var(--border)] text-[var(--text)] font-mono text-[14px] sm:text-[11px] outline-none"
                     >
                       {SAMPLERS.map((s) => (
-                        <option key={s} value={s}>
-                          {s}
-                        </option>
+                        <option key={s} value={s}>{s}</option>
                       ))}
                     </select>
                   </label>
-
                   <label className="space-y-1">
                     <span className="text-[var(--text-3)]">Scheduler</span>
                     <select
                       value={scheduler}
                       onChange={(e) => setScheduler(e.target.value)}
-                      className="w-full px-2 py-2 sm:py-1.5 rounded-[var(--radius-control)] bg-[var(--canvas)] border border-[var(--border)] text-[var(--text)] font-mono text-[14px] sm:text-[11px]"
+                      className="w-full px-2 py-1.5 rounded-lg bg-[var(--canvas)] border border-[var(--border)] text-[var(--text)] font-mono text-[14px] sm:text-[11px] outline-none"
                     >
                       {SCHEDULERS.map((s) => (
-                        <option key={s} value={s}>
-                          {s}
-                        </option>
+                        <option key={s} value={s}>{s}</option>
                       ))}
                     </select>
                   </label>
                 </div>
               )}
-            </div>
 
-            {errorMsg && (
-              <div className="px-3 py-2 rounded-[var(--radius-control)] bg-red-500/10 border border-red-500/30 text-red-400 text-[12px] flex items-start gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                <span className="break-words min-w-0">{errorMsg}</span>
-              </div>
-            )}
-          </div>
-
-          {/* Unified Stage Column: visible on BOTH mobile & desktop (single mask canvas ref, zero duplication!) */}
-          <div className="flex flex-col min-w-0 p-4 gap-3 bg-[var(--surface)]/30 border-t lg:border-t-0 border-[var(--border-subtle-token)] lg:overflow-y-auto lg:custom-scrollbar">
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/*"
-              onChange={handleFileSelected}
-              className="hidden"
-            />
-
-            <div className="flex items-center justify-between gap-2 shrink-0">
-              <span className="text-[12px] font-medium text-[var(--text-2)]">
-                {activeWorkflow.mode === "inpaint"
-                  ? isFa
-                    ? "بوم تصویر و ماسک"
-                    : "Source & Mask Canvas"
-                  : activeWorkflow.mode === "upscale"
-                    ? isFa
-                      ? "تصویر ورودی / خروجی"
-                      : "Source / Upscaled Output"
-                    : isFa
-                      ? "پیش‌نمایش خروجی"
-                      : "Output Preview"}
-              </span>
-              {(activeWorkflow.mode === "upscale" || activeWorkflow.mode === "inpaint") && (
-                <div className="flex items-center gap-2">
-                  {lastGeneratedImageUrl && (
-                    <button
-                      type="button"
-                      onClick={() => loadSourceDataUrl(lastGeneratedImageUrl)}
-                      className="text-[12px] text-[var(--accent)] hover:underline cursor-pointer"
-                    >
-                      {isFa ? "استفاده از آخرین عکس" : "Use latest image"}
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[var(--radius-control)] text-[12px] border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-hover)] cursor-pointer"
-                  >
-                    <Upload className="w-3.5 h-3.5" strokeWidth={1.6} />
-                    <span>{isFa ? "آپلود عکس" : "Upload"}</span>
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {/* Stage Surface */}
-            <div className="flex-1 min-h-[300px] flex flex-col items-center justify-center rounded-[var(--radius-card)] border border-[var(--border-subtle-token)] bg-black/15 relative overflow-hidden p-3">
-              {isGenerating && (
-                <div className="absolute inset-0 z-20 flex flex-col items-center justify-center overflow-hidden">
-                  <div className="absolute inset-0 gemini-edit-aurora" />
-                  <div className="absolute inset-y-0 left-0 w-1/2 gemini-edit-sheen pointer-events-none" />
-                  <div className="relative z-10 px-5 py-3.5 rounded-2xl bg-black/55 border border-white/20 backdrop-blur-md flex flex-col items-center gap-2 min-w-[180px] shadow-2xl">
-                    <div className="flex items-center gap-2 text-white">
-                      <Sparkles className="w-4 h-4 text-sky-300 animate-pulse" strokeWidth={1.8} />
-                      <span className="font-mono text-[22px] font-semibold tabular-nums leading-none">
-                        {progressPercent}%
-                      </span>
-                    </div>
-                    <div className="w-40 h-1.5 rounded-full bg-white/15 overflow-hidden">
-                      <div
-                        className="h-full rounded-full bg-gradient-to-r from-sky-400 via-violet-400 to-pink-400 transition-all duration-200"
-                        style={{ width: `${Math.max(4, progressPercent)}%` }}
-                      />
-                    </div>
-                    <span className="font-mono text-[11.5px] text-white/80">{progressText}</span>
-                  </div>
+              {errorMsg && (
+                <div className="px-3 py-2 rounded-xl bg-red-500/12 border border-red-500/35 text-red-400 text-[12px] flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span className="break-words min-w-0">{errorMsg}</span>
                 </div>
               )}
 
-              {(activeWorkflow.mode === "inpaint" || activeWorkflow.mode === "upscale") && sourceImageDataUrl && !resultImageUrl ? (
-                <div className="relative max-w-full max-h-full rounded-[var(--radius-control)] overflow-hidden border border-[var(--border)] bg-black/20 select-none">
-                  <img src={sourceImageDataUrl} alt="Source" className="max-h-[58vh] w-auto block pointer-events-none object-contain" />
-                  {activeWorkflow.mode === "inpaint" && (
-                    <canvas
-                      ref={maskCanvasRef}
-                      onPointerDown={handleMaskPointerDown}
-                      onPointerMove={handleMaskPointerMove}
-                      onPointerUp={handleMaskPointerUp}
-                      onPointerCancel={handleMaskPointerUp}
-                      className="absolute inset-0 w-full h-full opacity-55 cursor-crosshair"
-                      style={{ touchAction: "none" }}
-                    />
-                  )}
-                </div>
-              ) : resultImageUrl ? (
-                <img
-                  src={resultImageUrl}
-                  alt="Generated output"
-                  className="max-h-[60vh] max-w-full rounded-[var(--radius-control)] object-contain shadow-lg"
-                />
-              ) : (activeWorkflow.mode === "inpaint" || activeWorkflow.mode === "upscale") ? (
+              {/* Row 5: Prominent Rounded-Full Theme-Blue Generate CTA */}
+              {isBusy ? (
                 <button
                   type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="w-full h-full min-h-[260px] rounded-[var(--radius-control)] border border-dashed border-[var(--border)] text-[var(--text-3)] hover:text-[var(--text)] hover:border-[var(--accent)] transition-colors flex flex-col items-center justify-center gap-2 cursor-pointer"
+                  onClick={handleStop}
+                  className="mx-auto w-full max-w-[260px] min-h-[48px] rounded-full text-[14px] font-semibold bg-red-500/18 border border-red-500/45 text-red-400 hover:bg-red-500/28 flex items-center justify-center gap-2 transition-colors cursor-pointer"
                 >
-                  <Upload className="w-6 h-6" strokeWidth={1.5} />
-                  <span className="text-[13px]">
-                    {isFa ? "عکس را اینجا آپلود کنید یا از آخرین عکس استفاده کنید" : "Upload an image or use the latest output"}
-                  </span>
+                  <Square className="w-3.5 h-3.5 fill-current" />
+                  <span>{isFa ? "توقف" : "Stop"}</span>
                 </button>
               ) : (
-                <div className="text-center space-y-1.5 text-[var(--text-3)] p-6">
-                  <Sparkles className="w-7 h-7 mx-auto opacity-50" strokeWidth={1.4} />
-                  <p className="text-[13px]">
-                    {isFa
-                      ? "پرامپت را بنویسید و Enter بزنید تا نتیجه این‌جا نمایش داده شود."
-                      : "Enter a prompt and press Enter to generate here."}
-                  </p>
-                </div>
+                <button
+                  type="button"
+                  onClick={handleGenerate}
+                  className="mx-auto w-full max-w-[260px] min-h-[48px] rounded-full text-[14.5px] font-semibold bg-[var(--accent)] text-[var(--accent-ink)] hover:opacity-90 shadow-lg flex items-center justify-center gap-2 transition-all active:scale-[0.98] cursor-pointer"
+                >
+                  <span>
+                    {activeWorkflow.mode === "upscale"
+                      ? isFa ? "افزایش کیفیت" : "Upscale"
+                      : activeWorkflow.mode === "inpaint"
+                        ? isFa ? "اعمال ماسک" : "Repair"
+                        : isFa ? "ساخت عکس" : "Generate"}
+                  </span>
+                </button>
               )}
             </div>
-
-            {/* Mask Brush Toolbar (desktop) */}
-            {activeWorkflow.mode === "inpaint" && sourceImageDataUrl && (
-              <div className="flex flex-wrap items-center justify-between gap-2 px-1 shrink-0">
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setIsEraser(false)}
-                    className={`p-2 rounded-[var(--radius-control)] cursor-pointer ${
-                      !isEraser
-                        ? "bg-[var(--accent)] text-[var(--accent-ink)]"
-                        : "bg-[var(--surface)] text-[var(--text-2)] border border-[var(--border-subtle-token)]"
-                    }`}
-                    title={isFa ? "قلم ماسک" : "Brush"}
-                  >
-                    <Paintbrush className="w-4 h-4" strokeWidth={1.6} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setIsEraser(true)}
-                    className={`p-2 rounded-[var(--radius-control)] cursor-pointer ${
-                      isEraser
-                        ? "bg-[var(--accent)] text-[var(--accent-ink)]"
-                        : "bg-[var(--surface)] text-[var(--text-2)] border border-[var(--border-subtle-token)]"
-                    }`}
-                    title={isFa ? "پاک‌کن" : "Eraser"}
-                  >
-                    <Eraser className="w-4 h-4" strokeWidth={1.6} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleUndoMask}
-                    className="p-2 rounded-[var(--radius-control)] bg-[var(--surface)] text-[var(--text-2)] border border-[var(--border-subtle-token)] hover:text-[var(--text)] cursor-pointer"
-                    title={isFa ? "بازگشت" : "Undo"}
-                  >
-                    <Undo2 className="w-4 h-4" strokeWidth={1.6} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleClearMask}
-                    className="p-2 rounded-[var(--radius-control)] bg-[var(--surface)] text-[var(--text-2)] border border-[var(--border-subtle-token)] hover:text-[var(--text)] cursor-pointer"
-                    title={isFa ? "پاک کردن ماسک" : "Clear mask"}
-                  >
-                    <Trash2 className="w-4 h-4" strokeWidth={1.6} />
-                  </button>
-                </div>
-                <div className="flex items-center gap-2 text-[11.5px] font-mono text-[var(--text-3)]">
-                  <span>{brushSize}px</span>
-                  <input
-                    type="range"
-                    min={8}
-                    max={96}
-                    value={brushSize}
-                    onChange={(e) => setBrushSize(Number(e.target.value))}
-                    className="w-24 accent-[var(--accent)]"
-                  />
-                </div>
-              </div>
-            )}
-
-            {/* Desktop Result Actions */}
-            {resultImageUrl && !isGenerating && (
-              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (onOpenImageViewer) onOpenImageViewer(resultImageUrl);
-                    else setIsLightboxOpen(true);
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[var(--radius-control)] text-[12px] bg-[var(--surface)] border border-[var(--border)] text-[var(--text)] hover:bg-[var(--surface-hover)] cursor-pointer"
-                >
-                  <Maximize2 className="w-3.5 h-3.5" />
-                  <span>{isFa ? "بزرگ‌نمایی" : "View"}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleDownloadResult}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[var(--radius-control)] text-[12px] bg-[var(--surface)] border border-[var(--border)] text-[var(--text)] hover:bg-[var(--surface-hover)] cursor-pointer"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>{isFa ? "دانلود" : "Download"}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    loadSourceDataUrl(resultImageUrl);
-                    setResultImageUrl(null);
-                    const up = workflows.find((w) => w.mode === "upscale");
-                    if (up) setWorkflowId(up.id);
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[var(--radius-control)] text-[12px] bg-[var(--surface)] border border-[var(--border)] text-[var(--text)] hover:bg-[var(--surface-hover)] cursor-pointer"
-                >
-                  <ArrowUpRight className="w-3.5 h-3.5" />
-                  <span>{isFa ? "ارسال به Upscale" : "Send to Upscale"}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    loadSourceDataUrl(resultImageUrl);
-                    setResultImageUrl(null);
-                    const inp = workflows.find((w) => w.mode === "inpaint");
-                    if (inp) setWorkflowId(inp.id);
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[var(--radius-control)] text-[12px] bg-[var(--surface)] border border-[var(--border)] text-[var(--text)] hover:bg-[var(--surface-hover)] cursor-pointer"
-                >
-                  <Paintbrush className="w-3.5 h-3.5" />
-                  <span>{isFa ? "اصلاح با ماسک" : "Mask Repair"}</span>
-                </button>
-              </div>
-            )}
-
-            {activeWorkflow.mode === "inpaint" && sourceImageDataUrl && !hasMaskStrokes && !resultImageUrl && (
-              <p className="text-[11.5px] text-[var(--text-3)]">
-                {isFa ? "روی ناحیهٔ موردنظر با قلم رنگ بزنید." : "Paint over the region you want to repair."}
-              </p>
-            )}
           </div>
-        </div>
-
-        {/* Bottom Generate Footer (safe-area aware on mobile + full-width clear CTA) */}
-        <div className="px-4 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] border-t border-[var(--border-subtle-token)] space-y-2 shrink-0">
-          {isGenerating ? (
-            <button
-              type="button"
-              onClick={handleStop}
-              className="w-full min-h-[46px] sm:min-h-[42px] py-2.5 rounded-[var(--radius-control)] text-[14px] sm:text-[13px] font-medium bg-red-500/15 border border-red-500/40 text-red-400 hover:bg-red-500/25 flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <Square className="w-3.5 h-3.5 fill-current" />
-              <span>{isFa ? "توقف" : "Stop"}</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={handleGenerate}
-              className="w-full min-h-[46px] sm:min-h-[42px] py-2.5 rounded-[var(--radius-control)] text-[14px] sm:text-[13px] font-medium bg-[var(--accent)] text-[var(--accent-ink)] hover:opacity-90 flex items-center justify-center gap-2 transition-opacity cursor-pointer"
-            >
-              <Sparkles className="w-4 h-4 sm:w-3.5 sm:h-3.5" strokeWidth={1.7} />
-              <span>
-                {activeWorkflow.mode === "upscale"
-                  ? isFa
-                    ? "افزایش کیفیت"
-                    : "Upscale Image"
-                  : activeWorkflow.mode === "inpaint"
-                    ? isFa
-                      ? "تعمیر ناحیه ماسک"
-                      : "Repair Masked Area"
-                    : isFa
-                      ? "ساخت عکس"
-                      : "Generate Image"}
-              </span>
-            </button>
-          )}
         </div>
       </aside>
 
-      {isLightboxOpen && resultImageUrl && (
-        <div
-          className="fixed inset-0 z-[70] bg-black/90 flex items-center justify-center p-4 animate-fadeIn"
-          onClick={() => setIsLightboxOpen(false)}
-        >
-          <button
-            type="button"
-            onClick={() => setIsLightboxOpen(false)}
-            className="fixed top-4 end-4 p-2 rounded-full bg-white/10 text-white hover:bg-white/20 cursor-pointer"
-            aria-label="Close"
-          >
-            <X className="w-5 h-5" />
-          </button>
-          <img
-            src={resultImageUrl}
-            alt="Full preview"
-            onClick={(e) => e.stopPropagation()}
-            className="max-w-full max-h-full object-contain rounded-[var(--radius-control)]"
-          />
-        </div>
+      {/* Full ImageViewerModal integration (replaces bare lightbox — fixes B9!) */}
+      {isViewerOpen && resultImageUrl && (
+        <ImageViewerModal
+          imageUrl={resultImageUrl}
+          rootImageId={`studio-${resultImageUrl}`}
+          title={activeCheckpoint}
+          selectedModel={activeCheckpoint}
+          onClose={() => setIsViewerOpen(false)}
+          language={settings.language}
+        />
       )}
     </>
   );

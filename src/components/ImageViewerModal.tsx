@@ -18,6 +18,7 @@ import { Language } from "../lib/i18n";
 import { Storage } from "../lib/storage";
 import { ComfyApi } from "../services/comfyApi";
 import { mediaService } from "../services/mediaService";
+import { LiquidMorphCanvas } from "./LiquidMorphCanvas";
 import {
   AVAILABLE_UPSCALERS,
   WorkflowFamily,
@@ -173,10 +174,22 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
 
   // Generation state (runs right inside preview modal — never closes on Enter!)
   const [isGenerating, setIsGenerating] = useState(false);
+  const [isMorphRevealing, setIsMorphRevealing] = useState(false);
+  const [morphRevealUrl, setMorphRevealUrl] = useState<string | null>(null);
   const [progressPercent, setProgressPercent] = useState(0);
   const [progressText, setProgressText] = useState("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const activeSocketRef = useRef<{ close: () => void; setPromptId: (id: string) => void } | null>(null);
+  const morphSourceUrlRef = useRef<string | null>(null);
+  const onCloseRef = useRef(onClose);
+  const isMoreOpenRef = useRef(isMoreOpen);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+  useEffect(() => {
+    isMoreOpenRef.current = isMoreOpen;
+  }, [isMoreOpen]);
 
   // Keep mask canvas aligned to loaded image's natural pixel dimensions
   const syncCanvasDimensions = useCallback(() => {
@@ -206,7 +219,7 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
     setHasMaskStrokes(false);
   }, [currentDisplayUrl]);
 
-  // Hide sidebar, support Escape key, and intercept mobile Back button
+  // Hide sidebar, support Escape key, and intercept mobile Back button (mount ONCE — fixes B2 & B6!)
   useEffect(() => {
     document.documentElement.setAttribute("data-image-viewer-open", "true");
 
@@ -219,23 +232,24 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
 
     const handlePopState = () => {
       closedByPopState = true;
-      onClose();
+      onCloseRef.current();
     };
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        // If advanced popover is open, close it first before closing the viewer
-        if (isMoreOpen) {
+        if (isMoreOpenRef.current) {
           setIsMoreOpen(false);
           return;
         }
-        onClose();
+        onCloseRef.current();
       }
     };
 
     window.addEventListener("popstate", handlePopState);
     window.addEventListener("keydown", handleKeyDown);
     return () => {
+      activeSocketRef.current?.close();
+      abortControllerRef.current?.abort();
       document.documentElement.removeAttribute("data-image-viewer-open");
       window.removeEventListener("popstate", handlePopState);
       window.removeEventListener("keydown", handleKeyDown);
@@ -245,7 +259,7 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
         } catch {}
       }
     };
-  }, [onClose, isMoreOpen]);
+  }, []);
 
   const handleSelectFamily = (nextFamily: WorkflowFamily) => {
     setFamily(nextFamily);
@@ -255,16 +269,29 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
     setErrorMsg(null);
   };
 
-  // Mask canvas pointer drawing
+  // Mask canvas pointer drawing with exact inverse rotation mapping (fixes B3!)
   const getCanvasPoint = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const canvas = maskCanvasRef.current;
     if (!canvas) return null;
     const rect = canvas.getBoundingClientRect();
-    const scaleX = canvas.width / Math.max(1, rect.width);
-    const scaleY = canvas.height / Math.max(1, rect.height);
+    const nx = (e.clientX - rect.left) / Math.max(1, rect.width);
+    const ny = (e.clientY - rect.top) / Math.max(1, rect.height);
+    const norm = ((rotation % 360) + 360) % 360;
+    let ux = nx;
+    let uy = ny;
+    if (norm === 90) {
+      ux = ny;
+      uy = 1 - nx;
+    } else if (norm === 180) {
+      ux = 1 - nx;
+      uy = 1 - ny;
+    } else if (norm === 270) {
+      ux = 1 - ny;
+      uy = nx;
+    }
     return {
-      x: (e.clientX - rect.left) * scaleX,
-      y: (e.clientY - rect.top) * scaleY,
+      x: ux * canvas.width,
+      y: uy * canvas.height,
     };
   };
 
@@ -440,6 +467,9 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
     const checkpoint = findCheckpointForFamily(family, installedCheckpoints, selectedModel) || "";
 
     setIsGenerating(true);
+    setIsMorphRevealing(false);
+    setMorphRevealUrl(null);
+    morphSourceUrlRef.current = currentDisplayUrl;
     setIsMaskMode(false);
     setProgressPercent(3);
     setProgressText(isFa ? "در حال آماده‌سازی..." : "Preparing...");
@@ -461,6 +491,7 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
         setProgressText(`${p.step} / ${p.totalSteps}`);
       },
     });
+    activeSocketRef.current = progressSocket;
 
     try {
       setProgressText(isFa ? "در حال آپلود تصویر..." : "Uploading image...");
@@ -540,13 +571,16 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
       setRotation(0);
       setProgressPercent(100);
       setProgressText(isFa ? "نسخه جدید آماده شد" : "New version ready");
+      setMorphRevealUrl(result.imageUrl);
+      setIsMorphRevealing(true);
     } catch (err: any) {
       if (err?.name !== "AbortError") {
         setErrorMsg(err?.message || (isFa ? "خطا در انجام ادیت." : "Edit failed."));
       }
       progressSocket.close();
-    } finally {
       setIsGenerating(false);
+    } finally {
+      activeSocketRef.current = null;
       abortControllerRef.current = null;
     }
   };
@@ -693,29 +727,30 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
             />
           )}
 
-          {/* Gemini-Style Shimmering Aurora + Live Percentage Overlay */}
-          {isGenerating && (
+          {/* Liquid Morph Shader Overlay (morphs smoothly from current image -> v2!) */}
+          {(isGenerating || isMorphRevealing) && (
             <div className="absolute inset-0 z-20 flex flex-col items-center justify-center overflow-hidden">
-              <div className="absolute inset-0 gemini-edit-aurora" />
-              <div className="absolute inset-y-0 left-0 w-1/2 gemini-edit-sheen pointer-events-none" />
+              <LiquidMorphCanvas
+                startColor="#24262b"
+                sourceUrl={morphSourceUrlRef.current}
+                revealUrl={morphRevealUrl}
+                glass={1.0}
+                onRevealComplete={() => {
+                  setIsMorphRevealing(false);
+                  setIsGenerating(false);
+                  setMorphRevealUrl(null);
+                  morphSourceUrlRef.current = null;
+                }}
+                className="absolute inset-0 w-full h-full"
+              />
 
-              <div className="relative z-10 px-5 py-3.5 rounded-2xl bg-black/50 border border-white/20 backdrop-blur-md flex flex-col items-center gap-2 min-w-[180px] shadow-2xl">
-                <div className="flex items-center gap-2 text-white">
-                  <Sparkles className="w-4 h-4 text-sky-300 animate-pulse" strokeWidth={1.8} />
-                  <span className="font-mono text-[22px] font-semibold tabular-nums leading-none">
+              {!isMorphRevealing && (
+                <div className="relative z-10 px-5 py-3 rounded-full bg-black/55 border border-white/20 backdrop-blur-md flex items-center gap-3 shadow-2xl text-white">
+                  <span className="font-mono text-[16px] font-semibold tabular-nums leading-none">
                     {progressPercent}%
                   </span>
-                </div>
-
-                <div className="w-40 h-1.5 rounded-full bg-white/15 overflow-hidden">
-                  <div
-                    className="h-full rounded-full bg-gradient-to-r from-sky-400 via-violet-400 to-pink-400 transition-all duration-200"
-                    style={{ width: `${Math.max(4, progressPercent)}%` }}
-                  />
-                </div>
-
-                <div className="flex items-center gap-3 text-[11.5px] text-white/80">
-                  <span className="font-mono">{progressText}</span>
+                  <span className="h-3.5 w-px bg-white/20" />
+                  <span className="font-mono text-[11.5px] text-white/80">{progressText}</span>
                   <button
                     type="button"
                     onClick={handleStopGeneration}
@@ -725,7 +760,7 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
                     <span>{isFa ? "توقف" : "Stop"}</span>
                   </button>
                 </div>
-              </div>
+              )}
             </div>
           )}
         </div>
@@ -791,11 +826,11 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
           </div>
         )}
 
-        {/* Popover for "پیشرفته / بیشتر" (Negative Prompt + Workflow Parameters) */}
+        {/* Popover for "پیشرفته / بیشتر" (scrollable on short phones + no iOS zoom — fixes B10!) */}
         {isMoreOpen && (
-          <div className="w-full max-w-[680px] rounded-2xl border border-white/15 bg-black/80 backdrop-blur-xl p-3.5 text-white space-y-3 shadow-2xl animate-fadeIn">
+          <div className="w-full max-w-[760px] max-h-[40dvh] overflow-y-auto custom-scrollbar rounded-2xl border border-white/15 bg-black/82 backdrop-blur-xl p-3.5 text-white space-y-3 shadow-2xl animate-fadeIn">
             <div className="space-y-1">
-              <label className="block text-[11.5px] text-white/70">
+              <label className="block text-[12px] text-white/70">
                 {isFa ? "پرامپت منفی (اختیاری)" : "Negative Prompt (optional)"}
               </label>
               <textarea
@@ -803,7 +838,7 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
                 rows={2}
                 value={negativePrompt}
                 onChange={(e) => setNegativePrompt(e.target.value)}
-                className="w-full px-2.5 py-1.5 rounded-lg bg-white/10 border border-white/15 focus:border-sky-400 outline-none font-mono text-[11.5px] text-white resize-y"
+                className="w-full px-2.5 py-2 rounded-lg bg-white/10 border border-white/15 focus:border-[var(--accent)] outline-none font-mono text-[16px] sm:text-[11.5px] text-white resize-y"
               />
             </div>
 

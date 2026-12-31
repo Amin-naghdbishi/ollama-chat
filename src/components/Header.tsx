@@ -1,5 +1,6 @@
 import React from "react";
-import { Menu, Settings, PanelRight, PanelRightClose } from "lucide-react";
+import { Menu, Settings, PanelRight, Maximize2, PanelRightClose } from "lucide-react";
+import { StudioMode } from "./ImageStudioDrawer";
 import { OllamaModel, ConnectionStatus, LiveGenerationMetrics } from "../types";
 import { Language, getTranslation } from "../lib/i18n";
 
@@ -12,7 +13,7 @@ export interface HeaderProps {
   onOpenModelSpecs?: () => void;
   onOpenSettings?: () => void;
   onOpenMobileSidebar?: () => void;
-  isImageStudioOpen?: boolean;
+  studioMode?: StudioMode;
   onToggleImageStudio?: () => void;
   language?: Language;
   tokensPerSec?: number | null;
@@ -44,7 +45,7 @@ export interface HeaderProps {
 export const Header: React.FC<HeaderProps> = ({
   onOpenSettings,
   onOpenMobileSidebar,
-  isImageStudioOpen = false,
+  studioMode = "closed",
   onToggleImageStudio,
   language = "en",
   tokensPerSec,
@@ -105,19 +106,33 @@ export const Header: React.FC<HeaderProps> = ({
           <button
             type="button"
             onClick={onToggleImageStudio}
-            aria-expanded={isImageStudioOpen}
+            aria-expanded={studioMode !== "closed"}
             className={`min-w-[40px] min-h-[40px] md:min-w-[34px] md:min-h-[34px] flex items-center justify-center rounded-[var(--radius-control)] transition-colors duration-[150ms] cursor-pointer ${
-              isImageStudioOpen
+              studioMode !== "closed"
                 ? "text-[var(--accent)] bg-[var(--sidebar-active)]"
                 : "text-[var(--text-2)] hover:text-[var(--text)] hover:bg-[var(--sidebar-hover)]"
             }`}
-            aria-label={language === "fa" ? "باز و بسته کردن پنل عکس" : "Toggle Image Studio panel"}
-            title={language === "fa" ? "پنل تولید تصویر (Pony / BigLust)" : "Image Studio panel (Pony / BigLust)"}
+            aria-label={
+              studioMode === "closed"
+                ? language === "fa" ? "باز کردن استودیو (نصف صفحه)" : "Open Image Studio (half)"
+                : studioMode === "half"
+                  ? language === "fa" ? "تمام صفحه کردن استودیو" : "Expand Image Studio (full)"
+                  : language === "fa" ? "بستن استودیو" : "Close Image Studio"
+            }
+            title={
+              studioMode === "closed"
+                ? language === "fa" ? "استودیو تصویر (نصف صفحه)" : "Image Studio (half)"
+                : studioMode === "half"
+                  ? language === "fa" ? "استودیو تصویر (تمام صفحه)" : "Image Studio (full)"
+                  : language === "fa" ? "بستن استودیو تصویر" : "Close Image Studio"
+            }
           >
-            {isImageStudioOpen ? (
-              <PanelRightClose className="w-[18px] h-[18px]" strokeWidth={1.7} />
-            ) : (
+            {studioMode === "closed" ? (
               <PanelRight className="w-[18px] h-[18px]" strokeWidth={1.7} />
+            ) : studioMode === "half" ? (
+              <Maximize2 className="w-[16px] h-[16px]" strokeWidth={1.7} />
+            ) : (
+              <PanelRightClose className="w-[18px] h-[18px]" strokeWidth={1.7} />
             )}
           </button>
         )}
