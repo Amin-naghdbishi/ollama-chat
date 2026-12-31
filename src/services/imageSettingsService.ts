@@ -1,5 +1,9 @@
 import { ImageAspectRatio, ImageQualityPreset, ImageModelProfile } from "../types";
 import { Language } from "../lib/i18n";
+import {
+  getDefaultPromptGuideForModel,
+  isPonyCheckpoint,
+} from "./workflowRegistry";
 
 /**
  * Normalizes Persian and Arabic digits to standard ASCII digits 0-9
@@ -55,11 +59,27 @@ export function getDefaultImageModelProfile(ckptName?: string): ImageModelProfil
       height: 1216,
       aspectRatio: "portrait",
       qualityPreset: "highest",
-      steps: 50,
-      cfg: 7.0,
+      steps: 35,
+      cfg: 5.0,
       sampler: "dpmpp_2m_sde",
       scheduler: "sgm_uniform",
-      negativePrompt: "score_1,score_2,score_3",
+      negativePrompt:
+        "lowres, bad anatomy, bad hands, text, error, missing fingers, extra fingers, extra digit, fewer digits, fused fingers, mutated hands, deformed face, cross-eyed, asymmetric eyes, cropped, worst quality, low quality, jpeg artifacts, signature, watermark, username, blurry",
+      promptGuide: getDefaultPromptGuideForModel(ckptName),
+    };
+  }
+  if (isPonyCheckpoint(ckptName)) {
+    return {
+      width: 1152,
+      height: 896,
+      aspectRatio: "landscape",
+      qualityPreset: "high",
+      steps: 30,
+      cfg: 7.5,
+      sampler: "euler_ancestral",
+      scheduler: "normal",
+      negativePrompt: "score_6_up, score_5_up, score_4_up",
+      promptGuide: getDefaultPromptGuideForModel(ckptName),
     };
   }
   const isXl = isSdxlCheckpoint(ckptName);
@@ -72,6 +92,7 @@ export function getDefaultImageModelProfile(ckptName?: string): ImageModelProfil
     cfg: 7.0,
     sampler: "euler",
     scheduler: "normal",
+    promptGuide: getDefaultPromptGuideForModel(ckptName),
   };
 }
 

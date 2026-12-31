@@ -1,6 +1,6 @@
 import { ChatMessage, AppSettings } from "../types";
 import { ProviderService } from "./providerService";
-import { DEFAULT_IMAGE_PROMPT_INSTRUCTIONS } from "../lib/storage";
+import { Storage, DEFAULT_IMAGE_PROMPT_INSTRUCTIONS } from "../lib/storage";
 import { isRtlText } from "../lib/i18n";
 import {
   extractImageParametersFromPrompt,
@@ -8,6 +8,10 @@ import {
   isSdxlCheckpoint,
   getDefaultImageModelProfile,
 } from "./imageSettingsService";
+import {
+  getDefaultPromptGuideForModel,
+  applyModelPromptRules,
+} from "./workflowRegistry";
 
 export {
   extractImageParametersFromPrompt,
@@ -118,15 +122,16 @@ export async function synthesizeImagePrompt(params: {
   conversationHistory: ChatMessage[];
   chatModel: string;
   settings: AppSettings;
+  imageModelName?: string | null;
   signal?: AbortSignal;
 }): Promise<string> {
-  const { userPrompt, conversationHistory, chatModel, settings, signal } = params;
+  const { userPrompt, conversationHistory, chatModel, settings, imageModelName, signal } = params;
 
   // Clean explicit technical dimension & quality tokens from userPrompt for prompt synthesis
   const extracted = extractImageParametersFromPrompt(userPrompt);
-  const promptSubject = extracted.cleanedPrompt.trim() || userPrompt;
+  const promptSubject = extracted.cleanedPrompt.trim() || userPrompt.trim();
 
-  // Filter last 10 messages for relevant conversational context
+  // Filter last 8 text messages for relevant conversational context
   const recentHistory = conversationHistory
     .filter((m) => m.content && !m.imageGeneration)
     .slice(-8);
@@ -135,18 +140,31 @@ export async function synthesizeImagePrompt(params: {
     .map((m) => `${m.role === "user" ? "User" : "Assistant"}: ${m.content.slice(0, 500)}`)
     .join("\n\n");
 
-  const customInstructions = settings.imagePromptInstructions?.trim() || DEFAULT_IMAGE_PROMPT_INSTRUCTIONS;
+  // Resolve per-model short 1B-friendly prompt guide (user-editable in Model Selection!)
+  const savedProfile = imageModelName ? Storage.getImageModelProfile(imageModelName) : null;
+  const modelPromptGuide =
+    savedProfile?.promptGuide?.trim() || getDefaultPromptGuideForModel(imageModelName);
 
-  const promptSynthesisInstruction = `${customInstructions}
+  // If the user customized global instructions in Settings, append briefly when no model override exists
+  const globalNote =
+    !imageModelName && settings.imagePromptInstructions?.trim()
+      ? settings.imagePromptInstructions.trim()
+      : "";
 
-Relevant conversation history:
-${contextSnippet ? contextSnippet : "(No prior conversation)"}
+  const parts: string[] = [];
+  if (globalNote) parts.push(globalNote);
+  parts.push(modelPromptGuide);
 
-User's generation request:
-"${promptSubject}"
+  if (contextSnippet) {
+    parts.push(`Chat context:\n${contextSnippet}`);
+  }
+  if (promptSubject) {
+    parts.push(`User request:\n"${promptSubject}"`);
+  } else if (contextSnippet) {
+    parts.push(`User request:\nCreate an image matching the main scene or subject from the chat context above.`);
+  }
 
-Task:
-Produce a single, comprehensive text-to-image prompt based on the instructions and context above. Output ONLY the descriptive prompt text in English without commentary.`;
+  const promptSynthesisInstruction = parts.join("\n\n");
 
   try {
     let resultText = "";
@@ -154,21 +172,17 @@ Produce a single, comprehensive text-to-image prompt based on the instructions a
       settings,
       modelId: chatModel,
       messages: [{ id: "synth-user", role: "user", content: promptSynthesisInstruction, timestamp: Date.now() }],
-      systemPrompt: "You are a specialized AI prompt engineer for image generation. Output ONLY the raw image prompt text in English without commentary.",
+      systemPrompt:
+        "You convert requests into clean English image generation prompts. Follow the requested format strictly. Output ONLY the result with no commentary.",
       signal,
       onChunk: (chunk) => {
         if (chunk) resultText += chunk;
       },
     });
 
-    const cleanedPrompt = resultText
-      .replace(/^["'`]+|["'`]+$/g, "")
-      .replace(/^(here is (the|your) (prompt|image prompt):?)/i, "")
-      .replace(/^prompt:\s*/i, "")
-      .trim();
-
-    if (cleanedPrompt.length > 10) {
-      return cleanedPrompt;
+    const normalized = applyModelPromptRules(resultText, imageModelName);
+    if (normalized.length > 6) {
+      return normalized;
     }
   } catch (err: any) {
     console.warn("LLM prompt synthesis failed or Ollama offline, using contextual heuristic fallback:", err);
@@ -193,11 +207,11 @@ Produce a single, comprehensive text-to-image prompt based on the instructions a
     if (lastAssistant && lastAssistant.content) {
       fallbackPrompt = lastAssistant.content.slice(0, 200).replace(/\n/g, " ");
     } else {
-      fallbackPrompt = "A beautiful, highly detailed digital artwork, cinematic lighting, 8k resolution";
+      fallbackPrompt = "detailed subject, balanced composition, natural lighting, sharp focus";
     }
   }
 
-  return `${fallbackPrompt}, highly detailed, intricate, high quality, masterpiece, sharp focus, 8k resolution`;
+  return applyModelPromptRules(`${fallbackPrompt}, sharp focus, detailed`, imageModelName);
 }
 
 /**

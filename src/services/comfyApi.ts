@@ -881,19 +881,59 @@ class ComfyApiService {
   }
 
   /**
+   * Queue an arbitrary ComfyUI API-format prompt graph (used by workflowRegistry).
+   */
+  async queueWorkflowGraph(params: {
+    promptGraph: Record<string, any>;
+    clientId?: string;
+    endpoint?: string;
+  }): Promise<{ promptId: string; clientId: string }> {
+    const { promptGraph, endpoint } = params;
+    const clientId = params.clientId || this.generateClientId();
+    const { url, headers } = this.resolveUrl("prompt", endpoint);
+
+    this.isGenerating = true;
+    const res = await fetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...headers,
+      },
+      body: JSON.stringify({
+        prompt: promptGraph,
+        client_id: clientId,
+      }),
+    });
+
+    if (!res.ok) {
+      this.isGenerating = false;
+      const errText = await res.text();
+      throw new Error(`ComfyUI prompt error: ${res.status} - ${errText}`);
+    }
+
+    const data: ComfyPromptResponse = await res.json();
+    if (data.node_errors && Object.keys(data.node_errors).length > 0) {
+      console.warn("ComfyUI node_errors:", data.node_errors);
+    }
+
+    return { promptId: data.prompt_id, clientId };
+  }
+
+  /**
    * Track prompt progress until image is saved and persist it
    */
   async trackPrompt(params: {
     promptId: string;
     clientId?: string;
     totalSteps?: number;
+    outputNodeId?: string;
     endpoint?: string;
     onProgress?: (progress: { step: number; totalSteps: number; percent?: number }) => void;
     onIntermediateImage?: (info: { nodeId: string; imageUrl: string; filename: string }) => void;
     signal?: AbortSignal;
     existingSocket?: { close: () => void; setPromptId: (id: string) => void };
   }): Promise<{ imageUrl: string; filename: string; baseImageUrl?: string }> {
-    const { promptId, clientId, totalSteps = 20, endpoint, onProgress, onIntermediateImage, signal, existingSocket } = params;
+    const { promptId, clientId, totalSteps = 20, outputNodeId, endpoint, onProgress, onIntermediateImage, signal, existingSocket } = params;
 
     const progressSocket = existingSocket
       ? existingSocket
@@ -977,9 +1017,12 @@ class ComfyApiService {
               }
 
               if (collected.length > 0) {
-                // Sort so base node "10" comes before final node "51"
-                const baseEntry = collected.find((e) => e.nodeId === "10");
-                const finalEntry = collected.find((e) => e.nodeId === "51") || collected[collected.length - 1];
+                // Prefer explicit outputNodeId when provided, else final node "51" or last output
+                const baseEntry = !outputNodeId ? collected.find((e) => e.nodeId === "10") : undefined;
+                const finalEntry =
+                  (outputNodeId ? collected.find((e) => e.nodeId === outputNodeId) : undefined) ||
+                  collected.find((e) => e.nodeId === "51") ||
+                  collected[collected.length - 1];
 
                 const finalUrl = await persistImageFromOutput(finalEntry.image);
                 let baseImageUrl: string | undefined;

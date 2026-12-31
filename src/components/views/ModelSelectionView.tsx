@@ -7,6 +7,8 @@ import {
   RefreshCw,
   Star,
   SlidersHorizontal,
+  PenLine,
+  RotateCcw,
   X,
   Play,
   Square,
@@ -19,6 +21,7 @@ import { formatBytes } from "../../lib/formatters";
 import { detectModelCapabilities } from "../../services/ollamaApi";
 import { Storage } from "../../lib/storage";
 import { getDefaultImageModelProfile } from "../../services/imageSettingsService";
+import { getDefaultPromptGuideForModel } from "../../services/workflowRegistry";
 import { getTranslation } from "../../lib/i18n";
 
 interface ModelSelectionViewProps {
@@ -78,6 +81,41 @@ export const ModelSelectionView: React.FC<ModelSelectionViewProps> = ({
   const [sortBy, setSortBy] = useState<"name" | "size" | "family">("name");
   const [favoriteModels, setFavoriteModels] = useState<string[]>([]);
   const [selectedIndex, setSelectedIndex] = useState<number>(0);
+  const [promptEditorCkpt, setPromptEditorCkpt] = useState<string | null>(null);
+  const [promptGuideDraft, setPromptGuideDraft] = useState("");
+  const [negativeDraft, setNegativeDraft] = useState("");
+  const [promptSavedNotice, setPromptSavedNotice] = useState(false);
+
+  const openPromptEditor = (ckpt: string) => {
+    const saved = Storage.getImageModelProfile(ckpt);
+    const defaults = getDefaultImageModelProfile(ckpt);
+    setPromptGuideDraft(saved?.promptGuide?.trim() || defaults.promptGuide || getDefaultPromptGuideForModel(ckpt));
+    setNegativeDraft(saved?.negativePrompt ?? defaults.negativePrompt ?? "");
+    setPromptSavedNotice(false);
+    setPromptEditorCkpt(ckpt);
+  };
+
+  const handleSavePromptEditor = () => {
+    if (!promptEditorCkpt) return;
+    const base = Storage.getImageModelProfile(promptEditorCkpt) || getDefaultImageModelProfile(promptEditorCkpt);
+    Storage.saveImageModelProfile(promptEditorCkpt, {
+      ...base,
+      promptGuide: promptGuideDraft.trim(),
+      negativePrompt: negativeDraft.trim(),
+    });
+    setPromptSavedNotice(true);
+    window.setTimeout(() => {
+      setPromptSavedNotice(false);
+      setPromptEditorCkpt(null);
+    }, 550);
+  };
+
+  const handleResetPromptEditor = () => {
+    if (!promptEditorCkpt) return;
+    const defaults = getDefaultImageModelProfile(promptEditorCkpt);
+    setPromptGuideDraft(defaults.promptGuide || getDefaultPromptGuideForModel(promptEditorCkpt));
+    setNegativeDraft(defaults.negativePrompt || "");
+  };
 
   useEffect(() => {
     setFavoriteModels(Storage.getFavoriteModels());
@@ -590,6 +628,17 @@ export const ModelSelectionView: React.FC<ModelSelectionViewProps> = ({
                         <div className="flex items-center gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()}>
                           <button
                             type="button"
+                            onClick={() => openPromptEditor(ckpt)}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[var(--radius-control)] text-[12px] font-medium text-[var(--text-2)] hover:text-[var(--text)] hover:bg-[var(--surface-hover)] border border-transparent hover:border-[var(--border-subtle-token)] transition-colors cursor-pointer"
+                            title={settings.language === "fa" ? "ویرایش پرامپت راهنمای این مدل" : "Edit model LLM prompt guide"}
+                            aria-label={settings.language === "fa" ? `پرامپت ${ckpt}` : `Prompt for ${ckpt}`}
+                          >
+                            <PenLine className="w-3.5 h-3.5" strokeWidth={1.6} />
+                            <span>{settings.language === "fa" ? "پرامپت" : "Prompt"}</span>
+                          </button>
+
+                          <button
+                            type="button"
                             onClick={() => onOpenModelProfile(ckpt)}
                             className="p-1.5 rounded-[var(--radius-control)] text-[var(--text-3)] hover:text-[var(--text)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
                             title={t("modelProfile")}
@@ -630,6 +679,113 @@ export const ModelSelectionView: React.FC<ModelSelectionViewProps> = ({
           )}
         </div>
       </div>
+
+      {/* Minimal Per-Model LLM Prompt Guide Editor */}
+      {promptEditorCkpt && (
+        <div
+          className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4 animate-fadeIn"
+          onClick={() => setPromptEditorCkpt(null)}
+        >
+          <div
+            className="glass-modal w-full max-w-[600px] rounded-[var(--radius-card)] bg-[var(--surface-raised)] border border-[var(--border)] shadow-xl overflow-hidden flex flex-col max-h-[90vh]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-3.5 border-b border-[var(--border-subtle-token)] flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <h2 className="text-[14.5px] font-semibold text-[var(--text)] flex items-center gap-2">
+                  <PenLine className="w-4 h-4 text-[var(--accent)]" strokeWidth={1.7} />
+                  <span>{settings.language === "fa" ? "پرامپت راهنمای مدل (انگلیسی)" : "Model LLM Prompt Guide"}</span>
+                </h2>
+                <p dir="ltr" className="text-[12px] font-mono text-[var(--text-3)] truncate mt-0.5 text-left">
+                  {promptEditorCkpt}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPromptEditorCkpt(null)}
+                className="p-1.5 rounded-[var(--radius-control)] text-[var(--text-3)] hover:text-[var(--text)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+                aria-label="Close"
+              >
+                <X className="w-4 h-4" strokeWidth={1.6} />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4 overflow-y-auto custom-scrollbar">
+              <div className="space-y-1.5">
+                <label className="block text-[12.5px] font-medium text-[var(--text-2)]">
+                  {settings.language === "fa"
+                    ? "دستورالعمل انگلیسی برای هوش مصنوعی (مناسب مدل‌های کوچک 1B)"
+                    : "English instructions sent to local LLM (1B-friendly)"}
+                </label>
+                <textarea
+                  dir="ltr"
+                  rows={8}
+                  value={promptGuideDraft}
+                  onChange={(e) => setPromptGuideDraft(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-[var(--radius-control)] bg-[var(--surface)] border border-[var(--border)] focus:border-[var(--accent)] outline-none font-mono text-[12.5px] leading-relaxed text-[var(--text)] resize-y"
+                  placeholder="Write concise English instructions for how the LLM should prompt this model..."
+                />
+                <p className="text-[11.5px] text-[var(--text-3)] leading-relaxed">
+                  {settings.language === "fa"
+                    ? "این متن دقیقاً در /aimage و دکمه «ساخت با LLM» پنجره تصویر استفاده می‌شود. تگ‌های اجباری مثل score_9 برای Pony به‌صورت خودکار توسط برنامه اضافه می‌شوند."
+                    : "Used directly by /aimage and the Image Studio LLM button. Mandatory Pony score tags are enforced automatically by the app."}
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-[12.5px] font-medium text-[var(--text-2)]">
+                  {settings.language === "fa"
+                    ? "پرامپت منفی پیش‌فرض (انگلیسی، اختیاری)"
+                    : "Default negative prompt (English, optional)"}
+                </label>
+                <textarea
+                  dir="ltr"
+                  rows={3}
+                  value={negativeDraft}
+                  onChange={(e) => setNegativeDraft(e.target.value)}
+                  className="w-full px-3 py-2 rounded-[var(--radius-control)] bg-[var(--surface)] border border-[var(--border)] focus:border-[var(--accent)] outline-none font-mono text-[12px] leading-relaxed text-[var(--text)] resize-y"
+                  placeholder="Optional negative prompt..."
+                />
+              </div>
+            </div>
+
+            <div className="px-5 py-3.5 border-t border-[var(--border-subtle-token)] flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={handleResetPromptEditor}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[var(--radius-control)] text-[12.5px] text-[var(--text-2)] hover:text-[var(--text)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.6} />
+                <span>{settings.language === "fa" ? "بازگردانی پیش‌فرض" : "Reset"}</span>
+              </button>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPromptEditorCkpt(null)}
+                  className="px-3 py-1.5 rounded-[var(--radius-control)] text-[12.5px] text-[var(--text-2)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+                >
+                  {settings.language === "fa" ? "انصراف" : "Cancel"}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSavePromptEditor}
+                  className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-[var(--radius-control)] text-[12.5px] font-medium bg-[var(--accent)] text-[var(--accent-ink)] hover:opacity-90 transition-opacity cursor-pointer"
+                >
+                  {promptSavedNotice ? (
+                    <>
+                      <Check className="w-3.5 h-3.5" strokeWidth={2} />
+                      <span>{settings.language === "fa" ? "ذخیره شد" : "Saved"}</span>
+                    </>
+                  ) : (
+                    <span>{settings.language === "fa" ? "ذخیره" : "Save"}</span>
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

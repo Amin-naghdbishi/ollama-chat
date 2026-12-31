@@ -33,6 +33,7 @@ interface ChatComposerProps {
   onNewConversation?: () => void;
   onClearConversation?: () => void;
   onCompactContext?: () => void;
+  onOpenImageStudio?: () => void;
   defaultImageWidth?: number;
   defaultImageHeight?: number;
   onStopGeneration: () => void;
@@ -76,6 +77,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   onNewConversation,
   onClearConversation,
   onCompactContext,
+  onOpenImageStudio,
   defaultImageWidth,
   defaultImageHeight,
   onStopGeneration,
@@ -362,6 +364,11 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
           isFa ? "فشرده‌سازی کانتکست شروع شد." : "Context compaction started.",
           "info"
         );
+        return true;
+
+      case "studio":
+        resetComposerInput();
+        onOpenImageStudio?.();
         return true;
 
       case "context":

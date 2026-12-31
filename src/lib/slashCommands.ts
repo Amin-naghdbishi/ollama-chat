@@ -84,6 +84,17 @@ export const SLASH_COMMANDS: SlashCommandDefinition[] = [
       { value: "1280x720", labelEn: "1280×720", labelFa: "1280×720", descriptionEn: "Widescreen (16:9)", descriptionFa: "عریض (16:9)" },
     ],
   },
+  {
+    id: "studio",
+    name: "studio",
+    aliases: ["panel", "ws"],
+    category: "image",
+    titleEn: "Image studio panel",
+    titleFa: "پنل اختصاصی عکس",
+    descriptionEn: "Open the right-side workflow panel (Pony & BigLust, upscale, mask inpaint)",
+    descriptionFa: "باز کردن پنل سمت راست ورکفلوهای Pony و BigLust (ساخت، آپ‌اسکیل، ماسک)",
+    instant: true,
+  },
 
   // 2. Chat & context
   {

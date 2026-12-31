@@ -120,6 +120,8 @@ export interface ImageModelProfile {
   sampler?: string;
   scheduler?: string;
   negativePrompt?: string;
+  /** Short 1B-friendly English instructions telling local LLMs how to prompt this image model */
+  promptGuide?: string;
 }
 
 export interface ImageVersion {

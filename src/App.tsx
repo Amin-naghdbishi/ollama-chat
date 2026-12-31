@@ -59,6 +59,7 @@ import { Header } from "./components/Header";
 import { ModelSpecsPanel } from "./components/ModelSpecsPanel";
 import { ChatArea } from "./components/ChatArea";
 import { ChatComposer } from "./components/ChatComposer";
+import { ImageStudioDrawer } from "./components/ImageStudioDrawer";
 import { EmptyState } from "./components/EmptyState";
 import { QuickCommandPalette } from "./components/QuickCommandPalette";
 import { DebugInspectorModal, DebugInfoState } from "./components/DebugInspectorModal";
@@ -318,6 +319,7 @@ export default function App() {
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
   const [isDebugOpen, setIsDebugOpen] = useState(false);
   const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
+  const [isImageStudioOpen, setIsImageStudioOpen] = useState(false);
   const [currentUser, setCurrentUser] = useState<AccountUser | null>(null);
   const [isSyncingAccount, setIsSyncingAccount] = useState(false);
   const [lastAccountSyncAt, setLastAccountSyncAt] = useState<number | null>(null);
@@ -2055,6 +2057,7 @@ export default function App() {
         conversationHistory: historyMessages,
         chatModel: currentChatModel,
         settings,
+        imageModelName: currentImageModel,
         signal: abortController.signal,
       });
 
@@ -3428,6 +3431,7 @@ export default function App() {
                   onNewConversation={handleNewConversation}
                   onClearConversation={handleClearActiveConversation}
                   onCompactContext={handleCompactNow}
+                  onOpenImageStudio={() => setIsImageStudioOpen(true)}
                   defaultImageWidth={activeImageProfile.width}
                   defaultImageHeight={activeImageProfile.height}
                   onStopGeneration={handleStopGeneration}
@@ -3488,6 +3492,7 @@ export default function App() {
                       onNewConversation={handleNewConversation}
                       onClearConversation={handleClearActiveConversation}
                       onCompactContext={handleCompactNow}
+                      onOpenImageStudio={() => setIsImageStudioOpen(true)}
                       defaultImageWidth={activeImageProfile.width}
                       defaultImageHeight={activeImageProfile.height}
                       onStopGeneration={handleStopGeneration}
@@ -3649,6 +3654,22 @@ export default function App() {
           />
         )}
       </div>
+
+      {/* Right-Side Image Studio Drawer (/studio) */}
+      <ImageStudioDrawer
+        isOpen={isImageStudioOpen}
+        onClose={() => setIsImageStudioOpen(false)}
+        settings={settings}
+        imageModels={imageModels}
+        selectedImageModel={selectedImageModel}
+        chatModel={selectedModel}
+        conversationHistory={activeConversation?.messages || []}
+        lastGeneratedImageUrl={
+          [...(activeConversation?.messages || [])]
+            .reverse()
+            .find((m) => m.imageGeneration?.imageUrl)?.imageGeneration?.imageUrl || null
+        }
+      />
 
       {/* Auxiliary Overlays (Ctrl+K Command Palette and Debug Inspector) */}
       <DebugInspectorModal
