@@ -3378,6 +3378,8 @@ export default function App() {
               onToggleModelSpecs={() => setIsModelSpecsOpen((prev) => !prev)}
               onOpenSettings={() => navigateToView({ type: "settings" })}
               onOpenMobileSidebar={handleOpenMobileSidebar}
+              isImageStudioOpen={isImageStudioOpen}
+              onToggleImageStudio={() => setIsImageStudioOpen((prev) => !prev)}
               language={settings.language}
               liveMetrics={liveMetrics}
               tokensPerSec={lastAssistantTokPerSec}

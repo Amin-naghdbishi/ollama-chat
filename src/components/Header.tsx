@@ -1,5 +1,5 @@
 import React from "react";
-import { Menu, Settings } from "lucide-react";
+import { Menu, Settings, PanelRight, PanelRightClose } from "lucide-react";
 import { OllamaModel, ConnectionStatus, LiveGenerationMetrics } from "../types";
 import { Language, getTranslation } from "../lib/i18n";
 
@@ -12,6 +12,8 @@ export interface HeaderProps {
   onOpenModelSpecs?: () => void;
   onOpenSettings?: () => void;
   onOpenMobileSidebar?: () => void;
+  isImageStudioOpen?: boolean;
+  onToggleImageStudio?: () => void;
   language?: Language;
   tokensPerSec?: number | null;
   // Optional props retained for backward compatibility
@@ -42,6 +44,8 @@ export interface HeaderProps {
 export const Header: React.FC<HeaderProps> = ({
   onOpenSettings,
   onOpenMobileSidebar,
+  isImageStudioOpen = false,
+  onToggleImageStudio,
   language = "en",
   tokensPerSec,
   liveMetrics,
@@ -84,17 +88,37 @@ export const Header: React.FC<HeaderProps> = ({
         )}
       </div>
 
-      {/* Top-right: Mobile Settings button only (Model Specs chevron removed) */}
+      {/* Top-right: Persistent Image Studio toggle (like sidebar) + Mobile Settings */}
       <div className="flex items-center gap-1 shrink-0">
         {onOpenSettings && (
           <button
             type="button"
             onClick={onOpenSettings}
-            className="md:hidden p-2 -me-1 rounded-[var(--radius-control)] text-[var(--text-2)] hover:text-[var(--text)] hover:bg-[var(--sidebar-hover)] transition-colors duration-[150ms] cursor-pointer"
+            className="md:hidden min-w-[40px] min-h-[40px] flex items-center justify-center rounded-[var(--radius-control)] text-[var(--text-2)] hover:text-[var(--text)] hover:bg-[var(--sidebar-hover)] transition-colors duration-[150ms] cursor-pointer"
             aria-label={t("settings")}
             title={t("settings")}
           >
             <Settings className="w-5 h-5" strokeWidth={1.6} />
+          </button>
+        )}
+        {onToggleImageStudio && (
+          <button
+            type="button"
+            onClick={onToggleImageStudio}
+            aria-expanded={isImageStudioOpen}
+            className={`min-w-[40px] min-h-[40px] md:min-w-[34px] md:min-h-[34px] flex items-center justify-center rounded-[var(--radius-control)] transition-colors duration-[150ms] cursor-pointer ${
+              isImageStudioOpen
+                ? "text-[var(--accent)] bg-[var(--sidebar-active)]"
+                : "text-[var(--text-2)] hover:text-[var(--text)] hover:bg-[var(--sidebar-hover)]"
+            }`}
+            aria-label={language === "fa" ? "باز و بسته کردن پنل عکس" : "Toggle Image Studio panel"}
+            title={language === "fa" ? "پنل تولید تصویر (Pony / BigLust)" : "Image Studio panel (Pony / BigLust)"}
+          >
+            {isImageStudioOpen ? (
+              <PanelRightClose className="w-[18px] h-[18px]" strokeWidth={1.7} />
+            ) : (
+              <PanelRight className="w-[18px] h-[18px]" strokeWidth={1.7} />
+            )}
           </button>
         )}
       </div>

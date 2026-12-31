@@ -589,9 +589,9 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
       aria-modal="true"
       aria-label={title || (isFa ? "پیش‌نمایش تصویر" : "Image preview")}
     >
-      {/* Top Bar: Version Strip (start) + Minimal Actions (end) */}
+      {/* Top Bar: Version Strip (start) + Minimal Actions (end) — safe-area padded */}
       <div
-        className="w-full px-3 sm:px-5 pt-3 pb-2 flex items-center justify-between gap-2 z-30 shrink-0"
+        className="w-full px-[max(0.75rem,env(safe-area-inset-left))] sm:px-5 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2 flex items-center justify-between gap-2 z-30 shrink-0"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Version Switcher (v1, v2, v3...) */}
@@ -731,10 +731,10 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
         </div>
       </div>
 
-      {/* Bottom Floating Edit Controls */}
+      {/* Bottom Floating Edit Controls — safe-area padded & mobile-thumb ergonomic */}
       <div
         dir={isFa ? "rtl" : "ltr"}
-        className="w-full px-3 sm:px-5 pb-3 pt-1 flex flex-col items-center gap-2 z-30 shrink-0"
+        className="w-full px-[max(0.75rem,env(safe-area-inset-left))] sm:px-5 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-1 flex flex-col items-center gap-2 z-30 shrink-0"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Mask Brush Mini Toolbar (when Mask Mode active) */}
@@ -886,11 +886,11 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
           </div>
         )}
 
-        {/* Main Compact Action Dock */}
-        <div className="w-full max-w-[680px] glass-photo-control rounded-2xl border border-white/15 bg-black/55 backdrop-blur-xl p-2 flex flex-col gap-2">
+        {/* Main Compact Action Dock (larger max-width on desktop, horizontal scroll on narrow mobile) */}
+        <div className="w-full max-w-[760px] glass-photo-control rounded-2xl border border-white/15 bg-black/60 backdrop-blur-xl p-2 flex flex-col gap-2">
           {/* Top Row: Model Toggle + Workflow + Mask + More */}
-          <div className="flex flex-wrap items-center justify-between gap-1.5">
-            <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex items-center justify-between gap-1.5 overflow-x-auto no-scrollbar">
+            <div className="flex items-center gap-1.5 shrink-0">
               <div className="inline-flex rounded-full bg-white/10 p-0.5">
                 <button
                   type="button"
@@ -991,13 +991,13 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
                     ? "اختیاری: توضیح سبک/جزئیات... (Enter = اجرا)"
                     : "Optional style/detail hints... (Enter to run)"
               }
-              className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-white/10 border border-white/15 focus:border-sky-400 outline-none text-[13px] text-white placeholder:text-white/45 disabled:opacity-50"
+              className="flex-1 min-w-0 min-h-[42px] sm:min-h-[38px] px-3 py-2 rounded-xl bg-white/10 border border-white/15 focus:border-sky-400 outline-none text-[16px] sm:text-[13px] text-white placeholder:text-white/45 disabled:opacity-50"
             />
 
             <button
               type="button"
               onClick={isGenerating ? handleStopGeneration : handleExecuteEdit}
-              className={`px-3.5 py-2 rounded-xl text-[12.5px] font-medium inline-flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer ${
+              className={`min-h-[42px] sm:min-h-[38px] px-3.5 py-2 rounded-xl text-[13px] sm:text-[12.5px] font-medium inline-flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer ${
                 isGenerating
                   ? "bg-red-500/30 border border-red-400/50 text-red-100 hover:bg-red-500/40"
                   : "bg-white text-black hover:bg-white/90"
